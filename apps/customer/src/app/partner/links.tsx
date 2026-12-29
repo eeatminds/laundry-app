@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Art, Badge, Btn, C, Card, Chip, Cover, Empty, Load, post, RatePill, Row, Screen, Sheet, T, call, useAction, useApi, useAsk, useToast } from '@laundry/shared';
+import { NoShop } from '../../partner-setup';
 import { useApp } from '../../state';
 
 export default function Links() {
@@ -13,7 +14,7 @@ export default function Links() {
   const toast = useToast();
   const [invite, setInvite] = useState<any>(null);
   const [share, setShare] = useState(65);
-  if (!shop) return null;
+  if (!shop) return <NoShop />;
   const hotel = shop.kind === 'hotel';
   const answer = (x: any, what: 'accept' | 'end') => run(async () => {
     if (what === 'end' && !(await ask({ title: `Stop working with ${x.name}?`, body: 'Orders already given to the laundry stay as they are.', yes: 'Stop', danger: true }))) return;

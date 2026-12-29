@@ -1,10 +1,16 @@
 // First steps for a hotel or laundry: type and name, then a short checklist until approval.
 
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Btn, C, Card, Field, Icon, ListRow, Notice, post, Radio, Screen, T, useAction, useSession } from '@laundry/shared';
+import { Btn, C, Card, Field, Icon, ListRow, Loading, Notice, post, Radio, Screen, T, useAction, useSession } from '@laundry/shared';
 import { useApp } from './state';
+
+/** For pages about one shop, when there is none: still loading, or this account has no shop (any more). */
+export function NoShop() {
+  const { shops } = useApp();
+  return shops && !shops.length ? <Redirect href="/partner" /> : <Loading />;
+}
 
 export function SetupStart() {
   const { config } = useSession();

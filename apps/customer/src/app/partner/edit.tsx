@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Btn, Card, Chip, Chips, Field, goBack, MapBox, Notice, patch, PhotoField, Radio, Row, Screen, T, Toggle, toPaise, useAction, useSession, whereAmI } from '@laundry/shared';
+import { NoShop } from '../../partner-setup';
 import { useApp } from '../../state';
 
 const TITLES: Record<string, string> = { profile: 'Name, photo and about', place: 'Address and phone', hours: 'Hours and speed', docs: 'Documents and GST', bank: 'Bank account' };
@@ -10,7 +11,7 @@ const pretty = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 1
 
 export default function Edit() {
   const { shop } = useApp();
-  return shop ? <Form key={shop.id} /> : null;
+  return shop ? <Form key={shop.id} /> : <NoShop />;
 }
 function Form() {
   const part = useLocalSearchParams<{ part: string }>().part || 'profile';

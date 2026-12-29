@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Btn, C, Card, Chip, Empty, Field, LaundryTag, Load, money, plural, post, Row, Screen, Sheet, T, Toggle, toPaise, useAction, useApi } from '@laundry/shared';
+import { NoShop } from '../../partner-setup';
 import { useApp } from '../../state';
 
 const BLANK = { code: '', kind: 'pct', value: '', minOrder: '', maxDiscount: '', firstOrder: false };
@@ -8,7 +9,7 @@ export default function Coupons() {
   const list = useApi<any[]>(shop ? `/partner/${shop.id}/coupons` : null);
   const { busy, run } = useAction();
   const [d, setD] = useState<typeof BLANK | null>(null);
-  if (!shop) return null;
+  if (!shop) return <NoShop />;
   const pct = d?.kind === 'pct';
   const value = d ? (pct ? Number(d.value) : toPaise(d.value)) : 0;
   const min = d ? toPaise(d.minOrder || '0') : 0;

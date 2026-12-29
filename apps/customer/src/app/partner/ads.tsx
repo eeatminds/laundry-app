@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Art, Btn, C, Card, Chip, Load, money, Notice, plural, post, Row, Screen, T, useAction, useApi, useAsk, useSession, useToast } from '@laundry/shared';
+import { NoShop } from '../../partner-setup';
 import { useApp } from '../../state';
 
 export default function Ads() {
@@ -11,7 +12,7 @@ export default function Ads() {
   const { busy, run } = useAction();
   const ask = useAsk();
   const toast = useToast();
-  if (!shop) return null;
+  if (!shop) return <NoShop />;
   const cost = days * (config?.adPricePerDay || 0);
   const start = () => run(async () => {
     if (!(await ask({ title: `Pay ${money(cost)}?`, body: `${plural(days, 'day')} at the top. Taken from your earnings.`, yes: 'Start' }))) return;
