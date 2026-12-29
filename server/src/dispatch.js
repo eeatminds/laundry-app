@@ -12,7 +12,7 @@ export function createDispatch(ctx) {
   const { db, notify, now, tz, orders } = ctx;
   const driver = (id) => db.get('SELECT * FROM drivers WHERE id = ?', id);
   const cashInHand = (id) => db.get('SELECT COALESCE(SUM(cash), 0) c FROM driver_ledger WHERE driver_id = ?', id).c;
-  const startPoint = (trip, o) => (trip.leg === 'pickup' ? JSON.parse(o.address) : orders.shopOf(o.shop_id));
+  const startPoint = (trip, o) => (trip.leg === 'pickup' ? JSON.parse(o.address) : orders.workShopOf(o));
 
   function peakBonus() {
     const s = db.settings();
@@ -46,6 +46,7 @@ export function createDispatch(ctx) {
   function tick() {
     const t = now();
     orders.expireUnanswered();
+    orders.runSchedules();
     for (const trip of db.all("SELECT * FROM trips WHERE status = 'offered' AND offer_expires <= ?", t)) {
       pass(trip, trip.driver_id);
       notify.touch('driver', driver(trip.driver_id).user_id);
@@ -104,7 +105,7 @@ export function createDispatch(ctx) {
     const name = db.get('SELECT name FROM users WHERE id = ?', d.user_id).name;
     orders.log(o.id, trip.leg === 'pickup' ? 'driver_pickup' : 'driver_delivery', 'driver', name);
     if (trip.leg === 'pickup') orders.toCustomer(o, 'Driver on the way', `${name} is coming to pick up your clothes. Keep the bags ready.`);
-    else orders.toShop(o, `Driver coming for ${o.code}`, `${name} will collect the finished order.`);
+    else orders.toWork(o, `Driver coming for ${o.code}`, `${name} will collect the finished order.`);
     orders.touchAll(o);
   }
   function decline(d, tripId) {
@@ -128,7 +129,7 @@ export function createDispatch(ctx) {
     db.update('trips', trip.id, { status: 'arrived' });
     const o = orders.get(trip.order_id);
     if (trip.leg === 'pickup') orders.toCustomer(o, 'Driver is at your door', `Give the pickup code ${o.pickup_code} when you hand over the bags.`);
-    else orders.toShop(o, `Driver is here for ${o.code}`, 'Hand over the bags and give the driver the shop code.');
+    else orders.toWork(o, `Driver is here for ${o.code}`, 'Hand over the bags and give the driver the shop code.');
     orders.touchAll(o);
   }
 

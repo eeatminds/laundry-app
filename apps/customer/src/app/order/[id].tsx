@@ -1,8 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Image, View } from 'react-native';
-import { absolute, Avatar, BillView, Btn, C, Card, Chip, Field, get, LaundryTag, Load, MapBox, money, Notice, ORDER_STATUS, pay as openPay, post, qty, Rating, Row, Screen, Sheet, STAGE_LABEL, Stars, StatusBadge, T, call, useAction, useApi, useAsk, useSession, useToast } from '@laundry/shared';
-import { Cart, useApp } from '../../state';
+import { Image, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  absolute, Avatar, BillView, Btn, C, Card, Chip, DOOR_LABEL, F, Field, goBack, Icon, LaundryTag, Load, MapBox, money, openLink, ORDER_STATUS, pay as openPay, post, qty, RatePill, RoundBtn, Row, Screen, Sheet,
+  Skeleton, STAGE_LABEL, Stars, StatusBadge, T, call, useAction, useApi, useAsk, useSession, useToast,
+} from '@laundry/shared';
+import { DoorChips, useAgain } from '../../parts';
+import { Scene } from '../../scene';
 import { CareTrack } from '../../track';
 
 const CANCEL_REASONS = ['Changed my mind', 'Booked by mistake', 'Pickup is too late', 'Wrong address or items'];
@@ -29,22 +34,23 @@ function headline(o: any) {
 }
 
 export default function Order() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, stars: first } = useLocalSearchParams<{ id: string; stars?: string }>();
+  const inset = useSafeAreaInsets();
   const order = useApi(`/orders/${id}`, { poll: 12000 });
   const { me, refreshMe } = useSession();
-  const { setCart } = useApp();
+  const { again, busy: repeating } = useAgain();
   const { busy, run } = useAction();
   const ask = useAsk();
   const toast = useToast();
-  const [sheet, setSheet] = useState<'' | 'cancel' | 'pay'>('');
+  const [sheet, setSheet] = useState<'' | 'cancel' | 'pay' | 'door'>('');
   const [reason, setReason] = useState('');
-  const [stars, setStars] = useState({ shop: 0, driver: 0 });
+  const [stars, setStars] = useState({ shop: Number(first) || 0, driver: 0 });
   const [comment, setComment] = useState('');
   const o = order.data;
   const act = (path: string, body: any = {}, done = '') => run(async () => {
     order.setData(await post(`/orders/${id}/${path}`, body));
     refreshMe().catch(() => {});
-    setSheet('');
+    if (path !== 'door') setSheet('');
     if (done) toast(done);
   }, path);
   const pay = (method: string) => run(async () => {
@@ -54,56 +60,52 @@ export default function Order() {
     await order.reload();
     refreshMe().catch(() => {});
   }, 'pay');
-  const again = () => run(async () => {
-    const s = await get(`/shops/${o.shop.id}`);
-    const items: Cart['items'] = {};
-    for (const i of o.items) {
-      const now = s.services.find((x: any) => x.id === i.serviceId);
-      if (now && (i.estQty || i.qty)) items[now.id] = { name: now.name, unit: now.unit, price: now.price, qty: i.estQty || i.qty };
-    }
-    if (!Object.keys(items).length) throw new Error('These items are not sold any more. Open the shop to choose new ones.');
-    setCart({ shopId: s.id, shopName: s.name, items });
-    router.push('/checkout');
-  }, 'again');
 
   return (
-    <Screen title="Your order" back="/orders" right={o ? <LaundryTag code={o.code} /> : undefined} onRefresh={order.reload}>
-      <Load of={order}>{() => {
+    <Screen pad={false} onRefresh={order.reload}>
+      <Load of={order} wait={<Skeleton rows={4} height={170} style={{ padding: 16 }} />}>{() => {
         const live = !['delivered', 'cancelled'].includes(o.status);
         const driver = o.trip?.driver;
+        const washer = o.washedBy || o.shop;
         const showMap = live && (driver?.lat != null) && ['accepted', 'picked_up', 'ready', 'out_for_delivery'].includes(o.status);
         const markers = showMap ? [
-          { id: 'home', kind: 'home', lat: o.address.lat, lng: o.address.lng }, { id: 'shop', kind: 'shop', lat: o.shop.lat, lng: o.shop.lng }, { id: 'driver', kind: 'driver', lat: driver.lat, lng: driver.lng },
+          { id: 'home', kind: 'home', lat: o.address.lat, lng: o.address.lng }, { id: 'shop', kind: 'shop', lat: washer.lat, lng: washer.lng }, { id: 'driver', kind: 'driver', lat: driver.lat, lng: driver.lng },
         ] as any : [];
+        const tall = 286 + inset.top;
         return (
           <>
-            {o.status !== 'cancelled' ? (
-              <Card>
-                <T v="title">{headline(o)}</T>
-                <T v="small" style={{ marginTop: 2, marginBottom: 14 }}>
-                  {driver?.etaMin && live ? `About ${driver.etaMin} min away. ` : ''}{o.status === 'delivered' ? o.deliveredLabel : ['placed', 'accepted'].includes(o.status) ? `Pickup: ${o.pickupLabel}` : `Return: ${o.returnLabel}`}
-                </T>
-                <CareTrack status={o.status} stage={o.stage} />
-              </Card>
-            ) : <Notice tone="red" icon="close" text={`Cancelled. ${o.cancelReason || ''}`} />}
-
-            {showMap ? <View style={{ marginBottom: 12 }}><MapBox height={230} markers={markers} /></View> : null}
+            {showMap ? <MapBox height={tall} markers={markers} flat /> : <Scene o={o} height={tall} />}
+            <Row between style={{ position: 'absolute', left: 14, right: 14, top: inset.top + 10 }}>
+              <RoundBtn icon="back" label="Back" onPress={() => goBack('/orders')} />
+              <Row><LaundryTag code={o.code} big /><RoundBtn icon="help" label="Get help with this order" onPress={() => router.push({ pathname: '/help', params: { orderId: o.id, code: o.code } })} /></Row>
+            </Row>
+            <View style={{ marginTop: -30, backgroundColor: C.mist, borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 14 }}>
+            <Card style={{ boxShadow: '0 3px 14px rgba(19,26,58,0.09)' }}>
+              <Row gap={14} style={{ alignItems: 'flex-start' }}>
+                <View style={{ flex: 1 }}>
+                  <T v="title" style={{ fontSize: 25, lineHeight: 30 }}>{headline(o)}</T>
+                  <T v="small" style={{ marginTop: 3 }}>{o.status === 'cancelled' ? o.cancelReason : o.status === 'delivered' ? o.deliveredLabel : ['placed', 'accepted'].includes(o.status) ? `Pickup: ${o.pickupLabel}` : `Return: ${o.returnLabel}`}</T>
+                </View>
+                {driver?.etaMin && live ? <View style={{ backgroundColor: C.leaf, borderRadius: 15, paddingHorizontal: 14, paddingVertical: 8, alignItems: 'center' }}><T v="title" color="#fff" style={{ fontSize: 25, lineHeight: 28 }}>{driver.etaMin}</T><T v="small" color="#fff" style={{ fontFamily: F.semi, fontSize: 13, lineHeight: 16 }}>min</T></View> : null}
+              </Row>
+              {o.status !== 'cancelled' ? <View style={{ marginTop: 15 }}><CareTrack status={o.status} stage={o.stage} /></View> : null}
+              {driver && live ? (
+                <Row gap={12} style={{ marginTop: 15, paddingTop: 15, borderTopWidth: 1, borderTopColor: C.line }}>
+                  <Avatar uri={absolute(driver.photo)} name={driver.name} size={48} />
+                  <View style={{ flex: 1 }}><Row gap={7}><T v="strong" lines={1} style={{ flexShrink: 1 }}>{driver.name}</T><RatePill rating={driver.rating} /></Row><T v="small" lines={1}>{VEHICLE[driver.vehicle] || 'Vehicle'}{driver.vehicleNo ? ` · ${driver.vehicleNo}` : ''}</T></View>
+                  <IconBtn icon="chat" label="Chat with the driver" onPress={() => router.push(`/chat/${o.id}/driver`)} />
+                  <IconBtn icon="phone" label="Call the driver" onPress={() => call(driver.phone)} />
+                </Row>
+              ) : null}
+              {live ? (
+                <Pressable accessibilityRole="button" accessibilityLabel="Instructions for the driver" onPress={() => setSheet('door')} style={{ flexDirection: 'row', alignItems: 'center', gap: 11, marginTop: 13, backgroundColor: C.mist, borderRadius: 13, padding: 12 }}>
+                  <Icon name="door" size={20} color={C.neel} /><T v="small" color={C.ink} style={{ flex: 1, fontFamily: F.semi }}>{o.door.length ? o.door.map((d: string) => DOOR_LABEL[d]).join(', ') : 'Add instructions for the driver'}</T><Icon name="next" size={15} color={C.mute} />
+                </Pressable>
+              ) : null}
+            </Card>
 
             {o.pickupCode && o.status === 'accepted' ? <CodeCard label="Pickup code" code={o.pickupCode} text="Tell the driver this code only when you hand over your clothes." /> : null}
             {o.deliveryCode ? <CodeCard label="Delivery code" code={o.deliveryCode} text="Tell the driver this code only after you have your clothes back." /> : null}
-
-            {driver && live ? (
-              <Card>
-                <Row gap={12}>
-                  <Avatar uri={absolute(driver.photo)} name={driver.name} size={52} />
-                  <View style={{ flex: 1 }}><T v="strong">{driver.name}</T><T v="small">{VEHICLE[driver.vehicle] || 'Vehicle'}{driver.vehicleNo ? ` · ${driver.vehicleNo}` : ''}</T><Rating rating={driver.rating} /></View>
-                </Row>
-                <Row style={{ marginTop: 12 }}>
-                  <Btn title="Call" icon="phone" kind="soft" small onPress={() => call(driver.phone)} style={{ flex: 1 }} />
-                  <Btn title="Chat" icon="chat" kind="soft" small onPress={() => router.push(`/chat/${o.id}/driver`)} style={{ flex: 1 }} />
-                </Row>
-              </Card>
-            ) : null}
 
             {o.status === 'awaiting_approval' ? (
               <Card style={{ borderWidth: 2, borderColor: C.marigold }}>
@@ -140,7 +142,7 @@ export default function Order() {
             {o.review ? <Card><Row between><T v="strong">You rated this order</T><Stars value={o.review.shopStars} size={16} /></Row>{o.review.reply ? <T v="small" style={{ marginTop: 6 }}>{o.shop.name}: {o.review.reply}</T> : null}</Card> : null}
 
             <Card>
-              <Row between style={{ marginBottom: 6 }}><T v="head" style={{ flex: 1 }}>{o.shop.name}</T><StatusBadge status={o.status} /></Row>
+              <Row between style={{ marginBottom: 6 }}><View style={{ flex: 1 }}><T v="head">{o.shop.name}</T>{o.washedBy ? <T v="small">Washed by its partner {o.washedBy.name}</T> : null}</View><StatusBadge status={o.status} /></Row>
               {o.items.map((i: any) => (
                 <Row key={`${i.serviceId}-${i.name}`} between style={{ paddingVertical: 7 }}>
                   <T style={{ flex: 1 }}>{i.name} <T v="small">× {qty(i.qty, i.unit)}{o.billed && i.qty !== i.estQty ? ` (you said ${qty(i.estQty, i.unit)})` : ''}</T></T>
@@ -150,6 +152,7 @@ export default function Order() {
               <View style={{ height: 1, backgroundColor: C.line, marginVertical: 10 }} />
               <BillView bill={o.bill} estimate={!o.billed} />
               <Row between style={{ marginTop: 10 }}><T v="small">{o.paid ? `Paid by ${o.paidVia === 'cash' ? 'cash' : o.paidVia === 'wallet' ? 'wallet' : 'online payment'}` : o.status === 'cancelled' ? 'Nothing to pay' : 'Not paid yet'}</T>{o.refunded ? <T v="small" color={C.leaf}>{money(o.refunded)} refunded to wallet</T> : null}</Row>
+              {o.billUrl && o.paid ? <Btn title="Download the bill" icon="file" kind="soft" small onPress={() => openLink(absolute(o.billUrl)!)} style={{ marginTop: 12 }} /> : null}
               {live ? <Row style={{ marginTop: 12 }}><Btn title="Call shop" icon="phone" kind="soft" small onPress={() => call(o.shop.phone)} style={{ flex: 1 }} /><Btn title="Chat with shop" icon="chat" kind="soft" small onPress={() => router.push(`/chat/${o.id}/shop`)} style={{ flex: 1.3 }} /></Row> : null}
             </Card>
 
@@ -165,7 +168,7 @@ export default function Order() {
               <T v="small">{o.address.label}: {o.address.house}, {o.address.area}</T>
             </Card>
 
-            {!live ? <Btn title="Order again" onPress={again} loading={busy === 'again'} /> : null}
+            {!live ? <Btn title="Order again" icon="repeat" onPress={() => again(o.id)} loading={repeating === String(o.id)} /> : null}
             <Btn title="Get help with this order" icon="help" kind="ghost" onPress={() => router.push({ pathname: '/help', params: { orderId: o.id, code: o.code } })} />
             {o.canCancel ? <Btn title="Cancel order" kind="ghost" onPress={() => setSheet('cancel')} /> : null}
 
@@ -174,7 +177,12 @@ export default function Order() {
               <Row gap={8} style={{ flexWrap: 'wrap', marginBottom: 18 }}>{CANCEL_REASONS.map((r) => <Chip key={r} title={r} on={r === reason} onPress={() => setReason(r)} />)}</Row>
               <Btn title="Cancel order" kind="danger" disabled={!reason} loading={busy === 'cancel'} onPress={() => act('cancel', { reason }, 'Order cancelled')} />
             </Sheet>
+            <Sheet open={sheet === 'door'} onClose={() => setSheet('')} title="For the driver">
+              <DoorChips value={o.door} onChange={(door) => act('door', { door })} />
+              <Btn title="Done" onPress={() => setSheet('')} style={{ marginTop: 20 }} />
+            </Sheet>
             <PaySheet open={sheet === 'pay'} onClose={() => setSheet('')} total={o.total} wallet={me?.wallet || 0} onPay={pay} busy={busy === 'pay'} />
+            </View>
           </>
         );
       }}</Load>
@@ -182,6 +190,9 @@ export default function Order() {
   );
 }
 
+const IconBtn = ({ icon, label, onPress }: { icon: string; label: string; onPress: () => void }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => ({ width: 46, height: 46, borderRadius: 15, backgroundColor: C.neelSoft, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}><Icon name={icon} color={C.neelDark} size={21} weight={2} /></Pressable>
+);
 const CodeCard = ({ label, code, text }: { label: string; code: string; text: string }) => (
   <Card style={{ backgroundColor: C.ink }}>
     <Row between gap={14}>

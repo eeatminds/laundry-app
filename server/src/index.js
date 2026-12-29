@@ -8,7 +8,7 @@ import { seedDemo } from './seed.js';
 const config = loadConfig();
 const db = openDb(join(config.dataDir, config.demo ? 'demo.db' : 'laundry.db'));
 const { app, ctx } = createApp({ db, config });
-if (config.demo) seedDemo(ctx);
+if (config.demo) seedDemo(ctx, { history: true });
 
 const server = createServer(app);
 const closeSockets = ctx.notify.attach(server, ctx.auth.identify);

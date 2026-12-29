@@ -5,16 +5,19 @@
 
 import { deliveryFee, driverFare, priceOrder, priceUnwashed } from './pricing.js';
 import { asapSlot, findSlot, isOpen, slotsFor, whenLabel, workingTime } from './slots.js';
-import { HOUR, MIN, bad, code, conflict, digits, distanceKm, missing, num, oneOf, rupees, str } from './util.js';
+import { DAY, HOUR, HttpError, MIN, bad, code, conflict, digits, distanceKm, localParts, minutesOf, missing, num, oneOf, rupees, startOfDay, str } from './util.js';
 
 export const ACTIVE = ['placed', 'accepted', 'picked_up', 'at_shop', 'awaiting_approval', 'processing', 'ready', 'out_for_delivery'];
 export const STAGES = ['washing', 'drying', 'ironing', 'packing'];
+export const DOOR = ['no_bell', 'call', 'gate'];
 
 export function createOrders(ctx) {
   const { db, notify, now, tz } = ctx;
 
   const get = (id) => db.get('SELECT * FROM orders WHERE id = ?', id) || (() => { throw missing('Order'); })();
   const shopOf = (id) => db.get('SELECT * FROM shops WHERE id = ?', id);
+  /** Where the washing is done: the shop itself, or the partner laundry it gave the order to. */
+  const workShopOf = (o) => shopOf(o.work_shop_id || o.shop_id);
   const itemsOf = (orderId) => db.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', orderId);
   const liveTrip = (orderId) => db.get("SELECT * FROM trips WHERE order_id = ? AND status NOT IN ('completed','cancelled') ORDER BY id DESC", orderId);
   const isMember = (user) => user.member_until > now();
@@ -26,10 +29,13 @@ export function createOrders(ctx) {
   const toShop = (o, title, body) => {
     notify.send('customer', shopOf(o.shop_id).owner_id, { title, body, link: `/partner/order/${o.id}` });
   };
+  /** For whoever has the clothes. */
+  const toWork = (o, title, body) => notify.send('customer', workShopOf(o).owner_id, { title, body, link: `/partner/order/${o.id}` });
   /** Refresh every open screen that shows this order. */
   function touchAll(o) {
     notify.touch('customer', o.user_id);
     notify.touch('customer', shopOf(o.shop_id).owner_id);
+    if (o.work_shop_id) notify.touch('customer', workShopOf(o).owner_id);
     const t = liveTrip(o.id);
     if (t?.driver_id) notify.touch('driver', db.get('SELECT user_id FROM drivers WHERE id = ?', t.driver_id).user_id);
     notify.touch('admin');
@@ -53,6 +59,21 @@ export function createOrders(ctx) {
       throw bad('This coupon has been fully used.', 'coupon');
     }
     return c;
+  }
+
+  /** False when this person can never use the coupon again (first order only, already used, all gone). */
+  function canUse(user, c) {
+    try { findCoupon(user, c.shop_id, c.code, c.min_order); return true; } catch { return false; }
+  }
+  /** Coupons this person could use here, best saving first. Ones they can never use are left out. */
+  function couponsFor(user, q) {
+    const live = db.all('SELECT * FROM coupons WHERE active = 1 AND (ends_at = 0 OR ends_at > ?) AND (shop_id IS NULL OR shop_id = ?)', now(), q.shop.id);
+    return live.map((c) => {
+      const missingAmount = Math.max(0, c.min_order - q.bill.subtotal);
+      if (!canUse(user, c)) return null;
+      const saves = priceOrder({ lines: q.lines, shop: q.shop, express: q.express, coupon: c, delivery: q.bill.delivery_fee, platformFee: 0, settings: db.settings() }).discount;
+      return { coupon: c, saves: missingAmount ? 0 : saves, more: missingAmount };
+    }).filter((x) => x && (x.more || x.saves)).sort((a, b) => b.saves - a.saves || a.more - b.more);
   }
 
   // --- quote and place ------------------------------------------------------
@@ -115,6 +136,14 @@ export function createOrders(ctx) {
     return { asap, pickup, readyBy, readyLabel: whenLabel(readyBy, t, tz), deliver: slotsFor(shop, t, tz, { from: done, days: 4 }) };
   }
 
+  /** The start of the two-hour window that holds `t`, so "every week at this time" has a real slot. */
+  function windowStart(shop, t) {
+    const open = minutesOf(shop.open_time);
+    const gone = localParts(t, tz).minutes - open;
+    return startOfDay(t, tz) + (open + Math.floor(gone / 120) * 120) * MIN;
+  }
+  const later = (t, days) => startOfDay(t, tz, days) + localParts(t, tz).minutes * MIN;
+
   function place(user, body) {
     return db.tx(() => {
       const q = quote(user, body);
@@ -138,7 +167,7 @@ export function createOrders(ctx) {
         address: JSON.stringify({ label: a.label, house: a.house, area: a.area, landmark: a.landmark, lat: a.lat, lng: a.lng }),
         distance_km: q.km, express: q.express ? 1 : 0, asap: wantsNow ? 1 : 0, pickup_start: slot.start, pickup_end: slot.end,
         deliver_start: back?.start ?? null, deliver_by: back?.end ?? options.readyBy,
-        prefs: JSON.stringify(readPrefs(body.prefs)), note: str(body.note, 'Note', { max: 300 }),
+        prefs: JSON.stringify(readPrefs(body.prefs)), note: str(body.note, 'Note', { max: 300 }), door: readDoor(body.door), hidden: body.hidden ? 1 : 0,
         estimate: q.bill.total, ...q.bill, coupon_id: q.coupon?.id ?? null, pay_method: method,
         pickup_code: digits(4), shop_in_code: digits(4), shop_out_code: digits(4), delivery_code: digits(4), created_at: now(),
       });
@@ -146,9 +175,35 @@ export function createOrders(ctx) {
       const o = get(id);
       log(id, 'placed', 'customer');
       toShop(o, `New order ${o.code}`, `${q.lines.length} item type${q.lines.length > 1 ? 's' : ''}, about ${rupees(o.total)}. Pickup ${wantsNow ? 'now' : whenLabel(slot.start, now(), tz)}.`);
+      if (body.repeat) {
+        const every = oneOf(Number(body.repeat), 'Repeat', [7, 14]);
+        const keep = { shopId: q.shop.id, items: q.lines.map((l) => ({ serviceId: l.service_id, qty: l.qty })), addressId: a.id, express: q.express, payMethod: method, prefs: readPrefs(body.prefs), note: body.note, door: JSON.parse(o.door) };
+        db.insert('schedules', { user_id: user.id, shop_id: q.shop.id, body: JSON.stringify(keep), every_days: every, next_at: later(wantsNow ? windowStart(q.shop, slot.start) : slot.start, every), created_at: now() });
+      }
+      if (q.shop.auto_accept) accept(o);
       touchAll(o);
-      return o;
+      return get(id);
     });
+  }
+  /** Repeat pickups are booked one day ahead, so there is time to cancel. */
+  function runSchedules() {
+    const t = now();
+    for (const s of db.all('SELECT s.* FROM schedules s JOIN users u ON u.id = s.user_id WHERE s.active = 1 AND u.blocked = 0 AND s.next_at <= ?', t + DAY)) {
+      let next = later(s.next_at, s.every_days);
+      while (next <= t + DAY) next = later(next, s.every_days);
+      let note;
+      try {
+        if (s.next_at <= t) throw conflict('That pickup time has passed.');
+        const o = place(db.get('SELECT * FROM users WHERE id = ?', s.user_id), { ...JSON.parse(s.body), pickupStart: s.next_at });
+        note = `Booked ${o.code}`;
+        toCustomer(o, 'Your repeat pickup is booked', `${shopOf(s.shop_id).name}, pickup ${whenLabel(s.next_at, t, tz)}. You can cancel it free before then.`);
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        note = e.message;
+        notify.send('customer', s.user_id, { title: 'Repeat pickup not booked', body: `${shopOf(s.shop_id).name}: ${e.message} Next try ${whenLabel(next, t, tz)}.`, link: '/repeat' });
+      }
+      db.update('schedules', s.id, { next_at: next, last_note: note });
+    }
   }
   function uniqueCode() {
     for (;;) {
@@ -163,27 +218,50 @@ export function createOrders(ctx) {
     };
   }
 
+  const readDoor = (list) => JSON.stringify(Array.isArray(list) ? DOOR.filter((d) => list.includes(d)) : []);
+  function setDoor(o, list) {
+    if (!ACTIVE.includes(o.status)) throw conflict('This order is already finished.');
+    db.update('orders', o.id, { door: readDoor(list) });
+    touchAll(o);
+  }
+
   // --- trips ----------------------------------------------------------------
   function addTrip(o, leg, dispatchAt) {
+    const km = o.work_shop_id ? distanceKm(JSON.parse(o.address), workShopOf(o)) : o.distance_km;
     db.insert('trips', {
-      order_id: o.id, leg, status: 'searching', distance_km: o.distance_km,
-      fare: driverFare(o.distance_km, db.settings()), dispatch_at: dispatchAt, created_at: now(),
+      order_id: o.id, leg, status: 'searching', distance_km: km,
+      fare: driverFare(km, db.settings()), dispatch_at: dispatchAt, created_at: now(),
     });
     ctx.dispatch?.kick();
   }
 
   // --- shop actions -----------------------------------------------------------
-  function accept(o) {
+  function accept(o, partnerId = 0) {
     return db.tx(() => {
       expectStatus(o, 'placed');
+      if (partnerId) handOver(o, Number(partnerId));
       db.update('orders', o.id, { status: 'accepted' });
-      log(o.id, 'accepted', 'shop');
+      o = get(o.id);
+      log(o.id, 'accepted', 'shop', o.work_shop_id ? `${workShopOf(o).name} will wash it` : '');
       const lead = db.settings().dispatchLeadMinutes * MIN;
       addTrip(o, 'pickup', o.asap ? now() : Math.max(now(), o.pickup_start - lead));
       toCustomer(o, 'Order accepted', `${shopOf(o.shop_id).name} accepted order ${o.code}. A driver will come for pickup ${o.asap ? 'soon' : whenLabel(o.pickup_start, now(), tz)}.`);
       touchAll(o);
     });
   }
+
+  /** The hotel keeps the customer and the price; a laundry it works with does the washing for a share. */
+  function handOver(o, laundryId) {
+    const p = db.get("SELECT * FROM partnerships WHERE hotel_id = ? AND laundry_id = ? AND status = 'active'", o.shop_id, laundryId);
+    const laundry = shopOf(laundryId);
+    if (!p || laundry.status !== 'approved') throw bad('That laundry is not working with you right now.');
+    if (distanceKm(JSON.parse(o.address), laundry) > db.settings().radiusKm) throw bad(`${laundry.name} is too far from this customer.`);
+    db.update('orders', o.id, { work_shop_id: laundry.id, work_share_pct: p.share_pct });
+    toWork(get(o.id), `Order ${o.code} from ${shopOf(o.shop_id).name}`, `You wash this one and get ${p.share_pct}% of the hotel's earning. A driver brings it to you.`);
+  }
+  /** A partner laundry's part of an order. GST stays with the hotel, which has to pay it on. */
+  const shareAt = (o, pct) => Math.round(((o.shop_earning - o.tax) * pct) / 100);
+  const workShare = (o) => (o.work_shop_id ? shareAt(o, o.work_share_pct) : 0);
 
   function reject(o, reason) {
     expectStatus(o, 'placed');
@@ -229,7 +307,7 @@ export function createOrders(ctx) {
       });
       db.update('orders', o.id, {
         ...bill, billed: 1, bags: body.bags ? num(body.bags, 'Bags', { min: 1, max: 50, integer: true }) : o.bags,
-        weigh_note: str(body.note, 'Note', { max: 300 }), weigh_photo: ctx.files.claim(body.photo, shop.owner_id),
+        weigh_note: str(body.note, 'Note', { max: 300 }), weigh_photo: ctx.files.claim(body.photo, workShopOf(o).owner_id),
       });
       const limit = o.estimate + Math.round((o.estimate * settings.billTolerancePct) / 100);
       if (bill.total > limit) {
@@ -291,7 +369,7 @@ export function createOrders(ctx) {
     return db.tx(() => {
       expectStatus(o, 'awaiting_approval');
       startWork(o, 'customer');
-      toShop(o, `Bill approved for ${o.code}`, 'The customer approved the final bill. You can start the wash.');
+      toWork(o, `Bill approved for ${o.code}`, 'The customer approved the final bill. You can start the wash.');
       touchAll(o);
     });
   }
@@ -302,7 +380,7 @@ export function createOrders(ctx) {
       settleFromWallet(get(o.id));
       log(o.id, 'declined', 'customer', 'Final bill declined, clothes go back unwashed');
       sendBack(o, 'customer', 'We will return your clothes', `Order ${o.code}: your clothes come back unwashed. Only the delivery charge applies.`);
-      toShop(o, `Bill declined for ${o.code}`, 'Do not wash. Pack the clothes, a driver will collect them.');
+      toWork(o, `Bill declined for ${o.code}`, 'Do not wash. Pack the clothes, a driver will collect them.');
     });
   }
 
@@ -327,6 +405,7 @@ export function createOrders(ctx) {
       log(o.id, 'cancelled', by, reason);
       if (by !== 'customer') toCustomer(o, 'Order cancelled', `Order ${o.code} was cancelled: ${reason}`);
       if (by !== 'shop') toShop(o, `Order ${o.code} cancelled`, reason);
+      if (o.work_shop_id) toWork(o, `Order ${o.code} cancelled`, reason);
       touchAll(o);
     });
   }
@@ -336,8 +415,8 @@ export function createOrders(ctx) {
     if (trip.leg === 'pickup') {
       db.update('orders', o.id, { status: 'picked_up', bags });
       log(o.id, 'picked_up', 'driver', `${bags} bag${bags > 1 ? 's' : ''}`);
-      toCustomer(o, 'Clothes picked up', `${bags} bag${bags > 1 ? 's' : ''} on the way to ${shopOf(o.shop_id).name}.`);
-      toShop(o, `Order ${o.code} is on the way`, `The driver picked up ${bags} bag${bags > 1 ? 's' : ''}.`);
+      toCustomer(o, 'Clothes picked up', `${bags} bag${bags > 1 ? 's' : ''} on the way to ${workShopOf(o).name}.`);
+      toWork(o, `Order ${o.code} is on the way`, `The driver picked up ${bags} bag${bags > 1 ? 's' : ''}.`);
     } else {
       db.update('orders', o.id, { status: 'out_for_delivery' });
       log(o.id, 'out_for_delivery', 'driver');
@@ -347,8 +426,8 @@ export function createOrders(ctx) {
   function reachedShop(o) {
     db.update('orders', o.id, { status: 'at_shop' });
     log(o.id, 'at_shop', 'driver');
-    toCustomer(o, 'At the shop', `${shopOf(o.shop_id).name} has your clothes and will weigh them now.`);
-    toShop(o, `Order ${o.code} arrived`, 'Weigh and count the clothes to fix the final bill.');
+    toCustomer(o, 'At the shop', `${workShopOf(o).name} has your clothes and will weigh them now.`);
+    toWork(o, `Order ${o.code} arrived`, 'Weigh and count the clothes to fix the final bill.');
   }
   function delivered(o, cashPaid) {
     if (cashPaid) markPaid(o, 'cash');
@@ -356,6 +435,13 @@ export function createOrders(ctx) {
     log(o.id, 'delivered', 'driver');
     if (o.shop_earning) {
       db.insert('shop_ledger', { shop_id: o.shop_id, kind: 'order', amount: o.shop_earning, order_id: o.id, note: `Order ${o.code}`, at: now() });
+      const share = workShare(o);
+      if (share) {
+        const [hotel, laundry] = [shopOf(o.shop_id), workShopOf(o)];
+        db.insert('shop_ledger', { shop_id: hotel.id, kind: 'partner', amount: -share, order_id: o.id, note: `Share for ${laundry.name}, ${o.code}`, at: now() });
+        db.insert('shop_ledger', { shop_id: laundry.id, kind: 'order', amount: share, order_id: o.id, note: `Order ${o.code} for ${hotel.name}`, at: now() });
+        toWork(o, `Order ${o.code} delivered`, `${rupees(share)} added to your earnings.`);
+      }
     }
     if (o.tip) {
       // The tip is shared by the drivers who made the two trips.
@@ -367,7 +453,7 @@ export function createOrders(ctx) {
     }
     payReferral(o);
     toCustomer(o, 'Delivered', `Order ${o.code} is back with you. Tell us how it went.`);
-    toShop(o, `Order ${o.code} delivered`, o.shop_earning ? `${rupees(o.shop_earning)} added to your earnings.` : 'Clothes returned unwashed.');
+    toShop(o, `Order ${o.code} delivered`, o.shop_earning ? `${rupees(o.shop_earning - workShare(o))} added to your earnings.` : 'Clothes returned unwashed.');
   }
   function payReferral(o) {
     const u = db.get('SELECT * FROM users WHERE id = ?', o.user_id);
@@ -394,6 +480,7 @@ export function createOrders(ctx) {
   return {
     get, itemsOf, shopOf, liveTrip, log, touchAll, toCustomer, toShop, isMember, quote, slotOptions, place, accept, reject, weigh, setStage,
     markReady, approveBill, declineBill, cancel, collected, reachedShop, delivered, markPaid, expireUnanswered, addTrip,
+    workShopOf, workShare, shareAt, toWork, couponsFor, canUse, setDoor, runSchedules, later,
     isOpen: (shop) => isOpen(shop, now(), tz),
   };
 }

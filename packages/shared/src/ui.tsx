@@ -1,12 +1,14 @@
 // Building blocks used by every screen in both apps.
 
-import { router } from 'expo-router';
-import { ReactNode, useState } from 'react';
+import { router, useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { ComponentRef, ReactNode, Ref, useState } from 'react';
 import {
   ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleProp, StyleSheet, Text, TextInput,
   TextInputProps, TextStyle, View, ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Art } from './art';
 import { Icon } from './icons';
 import { money, ORDER_STATUS } from './format';
 import { C, F, MAX_WIDTH } from './theme';
@@ -33,9 +35,9 @@ export const Card = ({ children, style, onPress, label }: { children: ReactNode;
   ) : <View style={[S.card, style]}>{children}</View>;
 export const Line = () => <View style={{ height: 1, backgroundColor: C.line, marginVertical: 14 }} />;
 
-type Kind = 'primary' | 'soft' | 'ghost' | 'danger' | 'gold';
+type Kind = 'primary' | 'soft' | 'ghost' | 'danger' | 'gold' | 'night';
 const KINDS: Record<Kind, [string, string]> = {
-  primary: [C.neel, '#fff'], soft: [C.neelSoft, C.neelDark], ghost: ['transparent', C.neel], danger: [C.roseSoft, C.rose], gold: [C.marigold, C.ink],
+  primary: [C.neel, '#fff'], soft: [C.neelSoft, C.neelDark], ghost: ['transparent', C.neel], danger: [C.roseSoft, C.rose], gold: [C.marigold, C.ink], night: ['#2A3363', '#fff'],
 };
 export function Btn({ title, onPress, kind = 'primary', loading, disabled, icon, small, style }: {
   title: string; onPress: () => void; kind?: Kind; loading?: boolean; disabled?: boolean; icon?: string; small?: boolean; style?: StyleProp<ViewStyle>;
@@ -55,6 +57,13 @@ export function Btn({ title, onPress, kind = 'primary', loading, disabled, icon,
     </Pressable>
   );
 }
+
+/** Round white button that sits on a picture. */
+export const RoundBtn = ({ icon, label, onPress, color = C.ink, fill }: { icon: string; label: string; onPress: () => void; color?: string; fill?: string }) => (
+  <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={8} onPress={onPress} style={({ pressed }) => ({ width: 42, height: 42, borderRadius: 21, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.8 : 1 })}>
+    <Icon name={icon} size={21} color={color} fill={fill} weight={2.1} />
+  </Pressable>
+);
 
 export function Field({ label, error, hint, style, right, ...input }: TextInputProps & { label: string; error?: string; hint?: string; right?: ReactNode }) {
   const [on, setOn] = useState(false);
@@ -127,12 +136,19 @@ export function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (
   return (
     <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on }} onPress={() => onChange(!on)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 }}>
       <View style={{ flex: 1 }}><T v="strong">{label}</T>{hint ? <T v="small">{hint}</T> : null}</View>
-      <View style={{ width: 50, height: 30, borderRadius: 15, padding: 3, backgroundColor: on ? C.leaf : '#C4CADD', alignItems: on ? 'flex-end' : 'flex-start' }}>
-        <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff' }} />
-      </View>
+      <Knob on={on} />
     </Pressable>
   );
 }
+const Knob = ({ on }: { on: boolean }) => (
+  <View style={{ width: 50, height: 30, borderRadius: 15, padding: 3, backgroundColor: on ? C.leaf : '#C4CADD', alignItems: on ? 'flex-end' : 'flex-start' }}>
+    <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: '#fff' }} />
+  </View>
+);
+/** The switch alone, for a row that has its own words. */
+export const Switch = ({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) => (
+  <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on }} hitSlop={10} onPress={() => onChange(!on)}><Knob on={on} /></Pressable>
+);
 
 export function Segments({ items, value, onChange }: { items: { id: string; label: string; count?: number }[]; value: string; onChange: (id: string) => void }) {
   return (
@@ -171,6 +187,16 @@ export const Stars = ({ value, onChange, size = 18 }: { value: number; onChange?
     })}
   </Row>
 );
+/** Rating as a filled pill, green from 4 up. */
+export const RatePill = ({ rating, count }: { rating: number | null; count?: number }) => (
+  <Row gap={6}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: !rating ? C.mist : rating >= 4 ? C.leaf : rating >= 3 ? '#8A6100' : C.rose, borderRadius: 7, paddingHorizontal: 7, paddingVertical: 3 }}>
+      {rating ? <Icon name="star" size={12} color="#fff" fill="#fff" /> : null}
+      <Text style={{ fontFamily: F.bold, fontSize: 13.5, color: rating ? '#fff' : C.mute }}>{rating ? rating.toFixed(1) : 'New'}</Text>
+    </View>
+    {rating && count ? <Text style={{ fontFamily: F.medium, fontSize: 14, color: C.mute }}>{count} {count === 1 ? 'rating' : 'ratings'}</Text> : null}
+  </Row>
+);
 export const Rating = ({ rating, count }: { rating: number | null; count?: number }) => (
   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
     <Icon name="star" size={15} color={rating ? C.marigold : C.mute} fill={rating ? C.marigold : 'none'} />
@@ -202,14 +228,21 @@ export function goBack(fallback = '/') {
 }
 
 /** Page frame: optional title bar, scrolling content, optional bar fixed to the bottom. */
-export function Screen({ title, back, right, children, footer, onRefresh, scroll = true, pad = true, bg = C.mist, tabs }: {
+export function Screen({ title, back, right, children, footer, onRefresh, scroll = true, pad = true, bg = C.mist, tabs, dark, over, scroller }: {
   title?: string; back?: boolean | string; right?: ReactNode; children: ReactNode; footer?: ReactNode; onRefresh?: () => Promise<any> | void; scroll?: boolean; pad?: boolean; bg?: string; tabs?: boolean;
+  /** The top of the page is a dark colour, so the clock and battery are shown in white. */
+  dark?: boolean;
+  /** Something that floats above the bottom edge. */
+  over?: ReactNode;
+  scroller?: Ref<ComponentRef<typeof ScrollView>>;
 }) {
   const inset = useSafeAreaInsets();
+  const focused = useIsFocused();
   const [busy, setBusy] = useState(false);
-  const body: ViewStyle = { padding: pad ? 16 : 0, paddingBottom: footer || tabs ? 24 : 24 + inset.bottom };
+  const body: ViewStyle = { padding: pad ? 16 : 0, paddingBottom: (over ? 150 : 24) + (footer || tabs ? 0 : inset.bottom) };
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: bg }}>
+      {focused ? <StatusBar style={dark ? 'light' : 'dark'} /> : null}
       {title !== undefined ? (
         <Row style={{ paddingTop: inset.top + 10, paddingBottom: 12, paddingHorizontal: 16, backgroundColor: C.paper, borderBottomWidth: 1, borderBottomColor: C.line, minHeight: inset.top + 58 }}>
           {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} onPress={() => goBack(typeof back === 'string' ? back : '/')}><Icon name="back" weight={2.2} /></Pressable> : null}
@@ -217,12 +250,15 @@ export function Screen({ title, back, right, children, footer, onRefresh, scroll
           {right ? <View style={{ alignSelf: 'center' }}>{right}</View> : null}
         </Row>
       ) : null}
-      {scroll ? (
-        <ScrollView
-          keyboardShouldPersistTaps="handled" contentContainerStyle={body}
-          refreshControl={onRefresh && Platform.OS !== 'web' ? <RefreshControl refreshing={busy} onRefresh={async () => { setBusy(true); await onRefresh(); setBusy(false); }} /> : undefined}
-        >{children}</ScrollView>
-      ) : <View style={[{ flex: 1 }, body]}>{children}</View>}
+      <View style={{ flex: 1 }}>
+        {scroll ? (
+          <ScrollView
+            ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={body} showsVerticalScrollIndicator={false}
+            refreshControl={onRefresh && Platform.OS !== 'web' ? <RefreshControl refreshing={busy} onRefresh={async () => { setBusy(true); await onRefresh(); setBusy(false); }} /> : undefined}
+          >{children}</ScrollView>
+        ) : <View style={[{ flex: 1 }, body]}>{children}</View>}
+        {over ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 12, right: 12, bottom: 12 + (tabs || footer ? 0 : inset.bottom) }}>{over}</View> : null}
+      </View>
       {footer ? <View style={{ padding: 16, paddingBottom: 16 + (tabs ? 0 : inset.bottom), backgroundColor: C.paper, borderTopWidth: 1, borderTopColor: C.line }}>{footer}</View> : null}
     </KeyboardAvoidingView>
   );
@@ -235,10 +271,10 @@ export function useTabBar() {
 }
 
 export const Loading = () => <View style={{ padding: 48 }}><ActivityIndicator color={C.neel} size="large" accessibilityLabel="Loading" /></View>;
-export function Empty({ icon, title, text, action, onAction }: { icon: string; title: string; text?: string; action?: string; onAction?: () => void }) {
+export function Empty({ icon, art, title, text, action, onAction }: { icon: string; art?: string; title: string; text?: string; action?: string; onAction?: () => void }) {
   return (
     <View style={{ alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 8 }}>
-      <View style={{ width: 76, height: 76, borderRadius: 38, backgroundColor: C.neelSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}><Icon name={icon} size={36} color={C.neel} /></View>
+      {art ? <Art name={art} size={112} style={{ marginBottom: 6 }} /> : <View style={{ width: 76, height: 76, borderRadius: 38, backgroundColor: C.neelSoft, alignItems: 'center', justifyContent: 'center', marginBottom: 6 }}><Icon name={icon} size={36} color={C.neel} /></View>}
       <T v="head" center>{title}</T>
       {text ? <T v="small" center style={{ maxWidth: 290 }}>{text}</T> : null}
       {action && onAction ? <Btn title={action} onPress={onAction} small style={{ marginTop: 10 }} /> : null}
@@ -246,10 +282,10 @@ export function Empty({ icon, title, text, action, onAction }: { icon: string; t
   );
 }
 /** Shows a loader, an error with a retry, or the content. */
-export function Load({ of, children }: { of: { data: any; error: string; loading: boolean; reload: () => any }; children: (data: any) => ReactNode }) {
+export function Load({ of, wait, children }: { of: { data: any; error: string; loading: boolean; reload: () => any }; wait?: ReactNode; children: (data: any) => ReactNode }) {
   if (of.data) return <>{children(of.data)}</>;
   if (of.error) return <Empty icon="help" title="This did not load" text={of.error} action="Try again" onAction={of.reload} />;
-  return <Loading />;
+  return <>{wait || <Loading />}</>;
 }
 
 export function BillView({ bill, estimate }: { bill: any; estimate?: boolean }) {
@@ -277,20 +313,33 @@ export const Avatar = ({ uri, name, size = 48 }: { uri?: string; name: string; s
   </View>
 );
 
-/** Small bar chart for the last days. `values` in paise. */
-export function DayBars({ days, value }: { days: any[]; value: (d: any) => number }) {
+/** Seven bars, one per day. A tap on a day shows its numbers. The best day is chosen first. */
+export function DayBars({ days, value, note }: { days: any[]; value: (d: any) => number; note?: (d: any) => string }) {
   const top = Math.max(1, ...days.map(value));
+  const best = days.reduce((m, d, i) => (value(d) > value(days[m]) ? i : m), 0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const on = picked ?? best;
+  const d = days[on];
   return (
-    <Row gap={8} style={{ alignItems: 'flex-end', height: 132, marginTop: 14 }}>
-      {days.map((d, i) => (
-        <View key={i} style={{ flex: 1, alignItems: 'center', gap: 5 }} accessible accessibilityLabel={`${d.label}: ${money(value(d))}`}>
-          <Text style={{ fontFamily: F.medium, fontSize: 11.5, color: C.mute }} numberOfLines={1}>{value(d) ? money(Math.round(value(d) / 100) * 100) : ''}</Text>
-          <View style={{ width: '100%', maxWidth: 34, height: Math.max(3, (value(d) / top) * 84), borderRadius: 6, backgroundColor: i === days.length - 1 ? C.neel : '#B9C3F4' }} />
-          <Text style={{ fontFamily: F.medium, fontSize: 12.5, color: C.mute }}>{d.short}</Text>
-        </View>
-      ))}
-    </Row>
+    <View style={{ marginTop: 14 }}>
+      <Row between style={{ backgroundColor: C.mist, borderRadius: 12, paddingVertical: 8, paddingHorizontal: 12 }}><T v="small">{d.short}, {d.label}{note ? ` · ${note(d)}` : ''}</T><T v="strong">{money(value(d))}</T></Row>
+      <Row gap={0} style={{ alignItems: 'flex-end', height: 116, borderBottomWidth: 1, borderBottomColor: C.line }}>
+        {days.map((x, i) => (
+          <Pressable key={x.label} accessibilityRole="button" accessibilityState={{ selected: i === on }} accessibilityLabel={`${x.short} ${x.label}: ${money(value(x))}`} onPress={() => setPicked(i)} style={{ flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' }}>
+            <View style={{ width: 22, height: value(x) ? Math.max(4, (value(x) / top) * 96) : 2, borderTopLeftRadius: 5, borderTopRightRadius: 5, backgroundColor: i === on ? C.neel : '#A9B6F2' }} />
+          </Pressable>
+        ))}
+      </Row>
+      <Row gap={0} style={{ marginTop: 6 }}>{days.map((x, i) => <Text key={x.label} style={{ flex: 1, textAlign: 'center', fontFamily: i === on ? F.bold : F.medium, fontSize: 12.5, color: i === on ? C.ink : C.mute }}>{x.short}</Text>)}</Row>
+    </View>
   );
+}
+/** Move week by week through the past. */
+export function WeekNav({ title, back, onChange }: { title: string; back: number; onChange: (n: number) => void }) {
+  const arrow = (icon: string, label: string, to: number, ok: boolean) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!ok} hitSlop={8} onPress={() => onChange(to)} style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: C.neelSoft, alignItems: 'center', justifyContent: 'center', opacity: ok ? 1 : 0.35 }}><Icon name={icon} size={17} color={C.neelDark} weight={2.6} /></Pressable>
+  );
+  return <Row between>{arrow('back', 'Week before', back + 1, back < 52)}<T v="head">{title}</T>{arrow('next', 'Week after', back - 1, back > 0)}</Row>;
 }
 
 const S = StyleSheet.create({

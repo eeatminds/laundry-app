@@ -18,7 +18,8 @@
       ["expo-splash-screen", { "backgroundColor": "#2438C9", "image": "./assets/splash.png", "imageWidth": 160 }],
       ["expo-location", { "locationWhenInUsePermission": "Your location is used to find laundries near you and set your pickup address." }],
       ["expo-image-picker", { "photosPermission": "Photos are used for your shop and for help requests.", "cameraPermission": "The camera is used for photos of clothes, your shop and documents.", "microphonePermission": false }],
-      ["expo-notifications", { "defaultChannel": "orders" }]
+      ["expo-notifications", { "defaultChannel": "orders" }],
+      ["expo-audio", { "microphonePermission": false, "recordAudioAndroid": false, "enableBackgroundPlayback": false }]
     ],
     "experiments": { "typedRoutes": false }
   }

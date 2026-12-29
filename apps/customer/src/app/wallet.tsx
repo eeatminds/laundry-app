@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Btn, C, Card, Chip, Empty, Field, Load, money, pay, post, Row, Screen, T, toPaise, useAction, useApi, useSession } from '@laundry/shared';
+import { Art, Btn, C, Card, Chip, Empty, Field, Load, money, pay, post, Row, Screen, T, toPaise, useAction, useApi, useSession } from '@laundry/shared';
 
 export default function Wallet() {
   const w = useApi('/wallet');
@@ -18,7 +18,7 @@ export default function Wallet() {
     <Screen title="Wallet" back="/account" onRefresh={w.reload}>
       <Load of={w}>{(d) => (
         <>
-          <Card style={{ backgroundColor: C.ink }}><T color="#C6CCE4">Balance</T><T v="display" color="#fff" style={{ fontSize: 42, lineHeight: 50 }}>{money(d.balance)}</T><T v="small" color="#C6CCE4">Refunds and referral rewards also come here.</T></Card>
+          <Card style={{ backgroundColor: C.neel, padding: 20, paddingRight: 130, overflow: 'hidden' }}><View style={{ position: 'absolute', right: 10, top: 18 }}><Art name="wallet" size={108} /></View><T color="#D3DAFF">Balance</T><T v="display" color="#fff" style={{ fontSize: 42, lineHeight: 50 }}>{money(d.balance)}</T><T v="small" color="#D3DAFF">Refunds and referral rewards also come here.</T></Card>
           <Card>
             <T v="head" style={{ marginBottom: 12 }}>Add money</T>
             {config?.onlinePay ? (

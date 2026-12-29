@@ -23,7 +23,8 @@
         "isAndroidForegroundServiceEnabled": true
       }],
       ["expo-image-picker", { "photosPermission": "Photos are used for your documents.", "cameraPermission": "The camera is used for your documents and pickup photos.", "microphonePermission": false }],
-      ["expo-notifications", { "defaultChannel": "orders" }]
+      ["expo-notifications", { "defaultChannel": "orders" }],
+      ["expo-audio", { "microphonePermission": false, "recordAudioAndroid": false, "enableBackgroundPlayback": false }]
     ],
     "experiments": { "baseUrl": "/driver", "typedRoutes": false }
   }

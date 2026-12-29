@@ -1,4 +1,4 @@
-import { BRAND, Btn, C, Card, LaundryTag, money, Screen, share, T, useSession, useToast } from '@laundry/shared';
+import { Art, BRAND, Btn, C, Card, LaundryTag, money, Screen, share, T, useSession, useToast } from '@laundry/shared';
 import { View } from 'react-native';
 
 export default function Refer() {
@@ -12,9 +12,12 @@ export default function Refer() {
   };
   return (
     <Screen title="Refer a friend" back="/account">
-      <Card style={{ alignItems: 'center', paddingVertical: 28, gap: 12 }}>
-        <T v="title" center>You both get {reward}</T>
-        <T v="small" center>It goes to both wallets after your friend's first order is delivered.</T>
+      <View style={{ backgroundColor: C.leaf, borderRadius: 26, padding: 22, alignItems: 'center', marginBottom: 12 }}>
+        <Art name="gift" size={132} />
+        <T v="display" center color="#fff" style={{ fontSize: 37, lineHeight: 41, marginTop: 8 }}>You both get {reward}</T>
+      </View>
+      <Card style={{ alignItems: 'center', paddingVertical: 24, gap: 12 }}>
+        <T center>It goes to both wallets after your friend's first order is delivered.</T>
         <View style={{ marginVertical: 8 }}><LaundryTag code={me?.referralCode || ''} big /></View>
         <Btn title="Share my code" onPress={send} style={{ alignSelf: 'stretch' }} />
         <T v="small" color={C.mute} center>Your friend enters the code while signing up.</T>

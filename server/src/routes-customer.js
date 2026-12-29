@@ -1,11 +1,13 @@
 // What a customer can do: find shops, book, follow, pay, rate.
 
 import express from 'express';
-import { bad, conflict, missing, num, oneOf, rupees, str } from './util.js';
 import { ACTIVE } from './orders.js';
+import { whenLabel } from './slots.js';
+import { HOUR, MIN, bad, conflict, missing, num, oneOf, rupees, str } from './util.js';
+import { CATEGORIES } from './views.js';
 
 export function customerRoutes(ctx) {
-  const { db, auth, orders, views, money, now, notify } = ctx;
+  const { db, auth, orders, views, money, now, notify, tz } = ctx;
   const r = express.Router();
   r.use(auth.need('customer'));
 
@@ -56,15 +58,23 @@ export function customerRoutes(ctx) {
     price: (a, b) => (a.from?.price ?? Infinity) - (b.from?.price ?? Infinity) || a.km - b.km,
     fast: (a, b) => (a.express ? a.expressHours : a.turnaroundHours) - (b.express ? b.expressHours : b.turnaroundHours) || a.km - b.km,
   };
+  const live = (s) => s.open && s.accepting;
+  const here = (req) => ({ lat: num(req.query.lat, 'Location'), lng: num(req.query.lng, 'Location') });
+  /** Approved shops that sell something and are close enough. */
+  const nearby = (req, opt = {}) => {
+    const point = here(req);
+    const radius = db.settings().radiusKm;
+    return db.all("SELECT * FROM shops WHERE status = 'approved'").map((s) => views.shopCard(s, { point, userId: req.user.id, ...opt })).filter((s) => s.km <= radius && s.categories.length);
+  };
+  const itemCard = (x, s) => ({ ...views.service(x), sold: views.sold(x.id), shop: { id: s.id, name: s.name, kind: s.kind, rating: s.rating, km: s.km, live: live(s), hours: s.turnaroundHours } });
+  const itemsOf = (s) => db.all('SELECT * FROM services WHERE shop_id = ? AND active = 1 AND deleted = 0', s.id).map((x) => itemCard(x, s));
+
   r.get('/shops', (req, res) => {
-    const point = { lat: num(req.query.lat, 'Location'), lng: num(req.query.lng, 'Location') };
     const q = str(req.query.q, 'Search', { max: 60 }).toLowerCase();
     const sort = oneOf(req.query.sort || 'near', 'Sort', Object.keys(SORTS));
     const { category, kind } = req.query;
-    const radius = db.settings().radiusKm;
-    const found = db.all("SELECT * FROM shops WHERE status = 'approved'")
-      .map((s) => views.shopCard(s, { point, userId: req.user.id, category }))
-      .filter((s) => s.km <= radius && s.categories.length)
+    const found = nearby(req, { category })
+      .filter((s) => (!req.query.offers || s.offer) && (!req.query.open || live(s)))
       .filter((s) => (!kind || s.kind === kind) && (!category || s.categories.includes(category)) && (!req.query.express || s.express) && (!req.query.top || s.rating >= 4))
       .filter((s) => {
         if (!q) return true;
@@ -72,16 +82,40 @@ export function customerRoutes(ctx) {
         return db.all('SELECT name FROM services WHERE shop_id = ? AND active = 1 AND deleted = 0', s.id).some((x) => x.name.toLowerCase().includes(q));
       })
       .sort(SORTS[sort]);
-    const live = (s) => s.open && s.accepting;
-    res.json([...found.filter(live), ...found.filter((s) => !live(s))]);
+    // Open shops first. In the normal order, paid places (marked "Ad" in the app) come before the rest.
+    const rank = (s) => (live(s) ? 0 : 2) + (sort === 'near' && s.featured ? 0 : 1);
+    res.json(found.sort((a, b) => rank(a) - rank(b)));
+  });
+
+  /** What people near here order most, at most two items per shop so one shop cannot fill the row. */
+  r.get('/popular', (req, res) => {
+    // At most two items from a shop, and different kinds of work before the same kind again.
+    const [taken, kinds] = [{}, {}];
+    const more = (of, key) => (of[key] = (of[key] || 0) + 1);
+    res.json(nearby(req).filter(live).flatMap(itemsOf)
+      .sort((a, b) => b.sold - a.sold || (b.shop.rating || 0) - (a.shop.rating || 0) || a.shop.km - b.shop.km)
+      .filter((x) => more(taken, x.shop.id) <= 2).map((x) => ({ x, turn: more(kinds, x.category) }))
+      .sort((a, b) => a.turn - b.turn).slice(0, 10).map(({ x }) => x));
+  });
+  r.get('/search', (req, res) => {
+    const q = str(req.query.q, 'Search', { min: 1, max: 60 }).toLowerCase();
+    const shops = nearby(req).sort((a, b) => Number(live(b)) - Number(live(a)) || a.km - b.km);
+    const names = new Map(CATEGORIES.map((c) => [c.id, c.name.toLowerCase()]));
+    res.json({
+      shops: shops.filter((s) => `${s.name} ${s.address} ${s.kind}`.toLowerCase().includes(q)).slice(0, 20),
+      items: shops.flatMap(itemsOf).filter((x) => x.name.toLowerCase().includes(q) || names.get(x.category).includes(q))
+        .sort((a, b) => Number(b.shop.live) - Number(a.shop.live) || b.sold - a.sold || a.price - b.price).slice(0, 40),
+    });
   });
   const approved = (id) => db.get("SELECT * FROM shops WHERE id = ? AND status = 'approved'", Number(id)) || (() => { throw missing('Shop'); })();
   r.get('/shops/:id', (req, res) => {
     const s = approved(req.params.id);
     const point = req.query.lat ? { lat: num(req.query.lat, 'Location'), lng: num(req.query.lng, 'Location') } : null;
+    const services = db.all('SELECT * FROM services WHERE shop_id = ? AND active = 1 AND deleted = 0 ORDER BY category, id', s.id).map((x) => ({ ...views.service(x), sold: views.sold(x.id) }));
+    const top = services.filter((x) => x.sold >= 3).sort((a, b) => b.sold - a.sold).slice(0, 2).map((x) => x.id);
     res.json({
       ...views.shopCard(s, { point, userId: req.user.id }),
-      services: db.all('SELECT * FROM services WHERE shop_id = ? AND active = 1 AND deleted = 0 ORDER BY category, id', s.id).map(views.service),
+      services: services.map((x) => ({ ...x, best: top.includes(x.id) })),
       reviews: db.all('SELECT r.id, r.shop_stars stars, r.comment, r.reply, r.at, u.name FROM reviews r JOIN users u ON u.id = r.user_id WHERE r.shop_id = ? ORDER BY r.id DESC LIMIT 20', s.id).map((x) => ({ ...x, name: x.name.split(' ')[0], when: views.when(x.at) })),
       coupons: liveCoupons().filter((c) => !c.shop_id || c.shop_id === s.id).map(views.coupon),
     });
@@ -94,7 +128,7 @@ export function customerRoutes(ctx) {
   r.get('/offers', (req, res) => {
     res.json(liveCoupons().map((c) => {
       const s = c.shop_id ? orders.shopOf(c.shop_id) : null;
-      return s && s.status !== 'approved' ? null : { ...views.coupon(c), shopName: s?.name || '' };
+      return (s && s.status !== 'approved') || !orders.canUse(req.user, c) ? null : { ...views.coupon(c), shopName: s?.name || '' };
     }).filter(Boolean));
   });
 
@@ -117,13 +151,16 @@ export function customerRoutes(ctx) {
     res.json({
       lines: q.lines.map((l) => ({ serviceId: l.service_id, name: l.name, unit: l.unit, price: l.price, qty: l.qty })),
       bill: { subtotal, expressFee: express_fee, discount, deliveryFee: delivery_fee, platformFee: platform_fee, tax, tip, rounding, total },
-      coupon: q.coupon ? views.coupon(q.coupon) : null, couponError: q.couponError, short: q.short, km: Math.round(q.km * 10) / 10,
+      coupon: q.coupon ? views.coupon(q.coupon) : null, couponError: q.couponError,
+      offers: orders.couponsFor(req.user, q).map((x) => ({ ...views.coupon(x.coupon), saves: x.saves, more: x.more })), short: q.short, km: Math.round(q.km * 10) / 10,
     });
   });
   r.post('/orders', (req, res) => show(res, orders.place(req.user, req.body).id));
   r.get('/orders', (req, res) => {
-    const rows = db.all('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100', req.user.id);
-    res.json(rows.map((o) => ({ ...views.order(o, { full: false }), active: ACTIVE.includes(o.status), rated: Boolean(db.get('SELECT 1 FROM reviews WHERE order_id = ?', o.id)) })));
+    // A private order leaves the list three hours after it is finished.
+    const rows = db.all('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100', req.user.id)
+      .filter((o) => !o.hidden || ACTIVE.includes(o.status) || now() - (o.delivered_at || o.created_at) < 3 * HOUR);
+    res.json(rows.map((o) => ({ ...views.order(o, { full: false }), active: ACTIVE.includes(o.status), rated: db.get('SELECT shop_stars n FROM reviews WHERE order_id = ?', o.id)?.n || 0 })));
   });
   r.get('/orders/:id', (req, res) => show(res, mine(req).id));
   r.post('/orders/:id/cancel', (req, res) => {
@@ -131,6 +168,7 @@ export function customerRoutes(ctx) {
     orders.cancel(o, 'customer', str(req.body.reason || 'Changed my mind', 'Reason', { max: 200 }));
     show(res, o.id);
   });
+  r.post('/orders/:id/door', (req, res) => { const o = mine(req); orders.setDoor(o, req.body.door); show(res, o.id); });
   r.post('/orders/:id/approve', (req, res) => { const o = mine(req); orders.approveBill(o); show(res, o.id); });
   r.post('/orders/:id/decline', (req, res) => { const o = mine(req); orders.declineBill(o); show(res, o.id); });
   r.post('/orders/:id/pay', async (req, res) => {
@@ -163,6 +201,38 @@ export function customerRoutes(ctx) {
       notify.send('customer', orders.shopOf(o.shop_id).owner_id, { title: `${shopStars}-star rating`, body: comment || `Order ${o.code}`, link: '/partner/reviews' });
     });
     show(res, o.id);
+  });
+
+  // --- pickups that repeat --------------------------------------------------------------
+  const EVERY = { 7: 'Every week', 14: 'Every 2 weeks' };
+  const schedules = (userId) => db.all('SELECT * FROM schedules WHERE user_id = ? ORDER BY id DESC', userId).map((x) => {
+    const b = JSON.parse(x.body);
+    const a = db.get('SELECT label FROM addresses WHERE id = ? AND deleted = 0', b.addressId);
+    return {
+      id: x.id, active: Boolean(x.active), every: EVERY[x.every_days], nextLabel: whenLabel(x.next_at, now(), tz), lastNote: x.last_note, address: a?.label || 'Deleted address',
+      shop: { id: x.shop_id, name: orders.shopOf(x.shop_id).name },
+      items: b.items.map((i) => { const v = db.get('SELECT name, unit FROM services WHERE id = ?', i.serviceId); return `${v.name}, ${i.qty}${v.unit === 'kg' ? ' kg' : ''}`; }),
+    };
+  });
+  const mySchedule = (req) => db.get('SELECT * FROM schedules WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id) || (() => { throw missing('Repeat pickup'); })();
+  r.get('/schedules', (req, res) => res.json(schedules(req.user.id)));
+  r.patch('/schedules/:id', (req, res) => {
+    const x = mySchedule(req);
+    const patch = {};
+    if (req.body.skip) patch.next_at = orders.later(x.next_at, x.every_days);
+    if (req.body.active !== undefined) {
+      patch.active = req.body.active ? 1 : 0;
+      // Switched on again after a break: go on from the next date that is still ahead.
+      let next = x.next_at;
+      while (req.body.active && next < now() + 30 * MIN) next = orders.later(next, x.every_days);
+      patch.next_at = next;
+    }
+    db.update('schedules', x.id, patch);
+    res.json(schedules(req.user.id));
+  });
+  r.delete('/schedules/:id', (req, res) => {
+    db.run('DELETE FROM schedules WHERE id = ?', mySchedule(req).id);
+    res.json(schedules(req.user.id));
   });
 
   // --- wallet and membership --------------------------------------------------------

@@ -3,7 +3,7 @@
 import express from 'express';
 import { bank } from './routes-shop.js';
 import { ON_TRIP } from './dispatch.js';
-import { DAY, HttpError, bad, conflict, num, oneOf, phone, startOfDay, str } from './util.js';
+import { DAY, HOUR, HttpError, bad, conflict, distanceKm, num, oneOf, phone, startOfDay, str, weekOf } from './util.js';
 
 const DOCS = ['photo', 'doc_aadhaar', 'doc_pan', 'doc_licence', 'doc_rc'];
 
@@ -110,6 +110,17 @@ export function driverRoutes(ctx) {
       cash: { inHand: dispatch.cashInHand(d.id), limit: s.driverCashLimit },
     });
   });
+  /** Where trips start: waiting now or due within two hours, and how busy each place was this week. */
+  r.get('/busy', working, (req, res) => {
+    const d = req.driver;
+    const radius = db.settings().driverRadiusKm;
+    const count = (sql, ...args) => new Map(db.all(sql, ...args).map((x) => [x.id, x.n]));
+    const waiting = count("SELECT COALESCE(o.work_shop_id, o.shop_id) id, COUNT(*) n FROM trips t JOIN orders o ON o.id = t.order_id WHERE t.status IN ('searching','offered') AND t.dispatch_at <= ? GROUP BY 1", now() + 2 * HOUR);
+    const recent = count('SELECT COALESCE(work_shop_id, shop_id) id, COUNT(*) n FROM orders WHERE created_at >= ? GROUP BY 1', now() - 7 * DAY);
+    res.json(db.all("SELECT id, name, address, lat, lng FROM shops WHERE status = 'approved' AND lat IS NOT NULL")
+      .map((s) => ({ ...s, km: d.lat == null ? null : Math.round(distanceKm(d, s) * 10) / 10, waiting: waiting.get(s.id) || 0, recent: recent.get(s.id) || 0 }))
+      .filter((s) => (s.waiting || s.recent) && (s.km === null || s.km <= radius)).sort((a, b) => b.waiting - a.waiting || b.recent - a.recent).slice(0, 10));
+  });
   const act = (name, fn) => r.post(`/trips/:id/${name}`, working, (req, res) => { fn(req.driver, req.params.id, req.body || {}); res.json({ ok: true }); });
   act('accept', dispatch.accept);
   act('decline', dispatch.decline);
@@ -130,18 +141,16 @@ export function driverRoutes(ctx) {
   r.get('/earnings', (req, res) => {
     const d = req.driver;
     const b = money.driverBalance(d.id);
-    const days = Array.from({ length: 7 }, (_, i) => {
-      const from = startOfDay(now(), tz, i - 6);
-      return {
-        label: views.when(from).split(',')[0], short: new Date(from + DAY / 2).toLocaleDateString('en-IN', { weekday: 'short', timeZone: tz }),
-        amount: db.get("SELECT COALESCE(SUM(amount), 0) n FROM driver_ledger WHERE driver_id = ? AND at >= ? AND at < ? AND kind IN ('trip','tip','bonus')", d.id, from, from + DAY).n,
-        trips: db.get("SELECT COUNT(*) n FROM trips WHERE driver_id = ? AND status = 'completed' AND completed_at >= ? AND completed_at < ?", d.id, from, from + DAY).n,
-      };
-    });
-    const week = startOfDay(now(), tz, -6);
+    const w = weekOf(now(), tz, num(req.query.back || 0, 'Week', { min: 0, max: 52, integer: true }));
+    const days = w.days.map(({ from, to, label, short }) => ({
+      label, short,
+      amount: db.get("SELECT COALESCE(SUM(amount), 0) n FROM driver_ledger WHERE driver_id = ? AND at >= ? AND at < ? AND kind IN ('trip','tip','bonus')", d.id, from, to).n,
+      trips: db.get("SELECT COUNT(*) n FROM trips WHERE driver_id = ? AND status = 'completed' AND completed_at >= ? AND completed_at < ?", d.id, from, to).n,
+    }));
+    const part = (kind) => db.get('SELECT COALESCE(SUM(amount), 0) n FROM driver_ledger WHERE driver_id = ? AND kind = ? AND at >= ? AND at < ?', d.id, kind, w.days[0].from, w.days[6].to).n;
     res.json({
       owed: b.owed, cash: b.cash, payable: Math.max(0, b.owed - b.cash), cashLimit: db.settings().driverCashLimit, days,
-      week: { trips: sumSince(d.id, week, ['trip']), tips: sumSince(d.id, week, ['tip']), bonus: sumSince(d.id, week, ['bonus']) },
+      title: w.title, week: { trips: part('trip'), tips: part('tip'), bonus: part('bonus') },
       ledger: db.all('SELECT id, kind, amount, cash, note, at FROM driver_ledger WHERE driver_id = ? ORDER BY id DESC LIMIT 80', d.id).map((e) => ({ ...e, when: views.when(e.at) })),
       payouts: db.all("SELECT id, amount, status, utr, created_at FROM payouts WHERE kind = 'driver' AND ref_id = ? ORDER BY id DESC LIMIT 20", d.id).map((p) => ({ ...p, when: views.when(p.created_at) })),
     });

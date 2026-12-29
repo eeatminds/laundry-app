@@ -23,7 +23,7 @@ export function MapBox(props: MapProps) {
     if (ready) ref.current?.contentWindow?.postMessage(message, '*');
   }, [ready, message]);
   return (
-    <View style={{ height: props.height || 220, borderRadius: 18, overflow: 'hidden' }}>
+    <View style={{ height: props.height || 220, borderRadius: props.flat ? 0 : 18, overflow: 'hidden' }}>
       {createElement('iframe', { ref, src: `${API}/map.html`, title: 'Map', style: { border: 0, width: '100%', height: '100%' } })}
     </View>
   );

@@ -1,4 +1,5 @@
-import { Btn, C, Card, Icon, money, pay, post, Row, Screen, T, useAction, useAsk, useSession, useToast } from '@laundry/shared';
+import { View } from 'react-native';
+import { Art, Btn, C, Card, Icon, money, pay, post, Row, Screen, T, useAction, useAsk, useSession, useToast } from '@laundry/shared';
 
 export default function Plus() {
   const { me, config, refreshMe } = useSession();
@@ -16,10 +17,11 @@ export default function Plus() {
   }, method);
   return (
     <Screen title="Plus" back="/account">
-      <Card style={{ backgroundColor: C.ink, paddingVertical: 24 }}>
-        <T v="display" color={C.marigold}>Free pickup and delivery</T>
-        <T color="#C6CCE4" style={{ marginTop: 8 }}>On every order above {money(m.minOrder)}, from any shop, for {m.days} days.</T>
-      </Card>
+      <View style={{ backgroundColor: C.ink, borderRadius: 26, padding: 22, overflow: 'hidden', marginBottom: 12 }}>
+        <View style={{ alignItems: 'center', marginBottom: 12 }}><Art name="rider" size={170} width={212} /></View>
+        <T v="display" color={C.marigold} style={{ fontSize: 35, lineHeight: 38 }}>Free pickup and delivery</T>
+        <T color="#D5DAEE" style={{ marginTop: 8, fontSize: 17 }}>On every order above {money(m.minOrder)}, from any shop, for {m.days} days.</T>
+      </View>
       <Card>
         {[`No pickup and delivery charge above ${money(m.minOrder)}`, 'Works together with shop offers', 'Does not renew by itself'].map((t) => <Row key={t} style={{ paddingVertical: 7 }}><Icon name="check" color={C.leaf} weight={2.4} /><T style={{ flex: 1 }}>{t}</T></Row>)}
       </Card>

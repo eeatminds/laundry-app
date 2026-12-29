@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { View } from 'react-native';
-import { BRAND, Btn, C, Icon, Loading, LoginScreen, NameScreen, Root, Screen, T, useSession, Card } from '@laundry/shared';
+import { Art, BRAND, Btn, C, Icon, Loading, LoginScreen, NameScreen, Root, Screen, T, useSession, Card } from '@laundry/shared';
 import { AppState, useApp } from '../state';
 
 export default function Layout() {
@@ -24,15 +24,15 @@ function ChooseMode() {
   const { logout } = useSession();
   const option = (icon: string, title: string, text: string, m: 'customer' | 'partner') => (
     <Card onPress={() => setMode(m)} label={title} style={{ flexDirection: 'row', gap: 16, alignItems: 'center', paddingVertical: 22 }}>
-      <View style={{ width: 60, height: 60, borderRadius: 16, backgroundColor: C.neelSoft, alignItems: 'center', justifyContent: 'center' }}><Icon name={icon} size={32} color={C.neel} /></View>
+      <Art name={icon} size={92} />
       <View style={{ flex: 1 }}><T v="head">{title}</T><T v="small">{text}</T></View>
       <Icon name="next" size={18} color={C.mute} />
     </Card>
   );
   return (
     <Screen title="How will you use the app?">
-      {option('hanger', 'I need laundry done', 'Compare hotels and laundries near you, and book a pickup.', 'customer')}
-      {option('shop', 'I run a hotel or laundry', 'List your services, set your own prices and get orders.', 'partner')}
+      {option('fold', 'I need laundry done', 'Compare hotels and laundries near you, and book a pickup.', 'customer')}
+      {option('shakehands', 'I run a hotel or laundry', 'List your services, set your own prices and get orders.', 'partner')}
       <T v="small" center style={{ marginTop: 6 }}>You can switch at any time from your account.</T>
       <Btn title="Log out" kind="ghost" onPress={logout} style={{ marginTop: 8 }} />
     </Screen>

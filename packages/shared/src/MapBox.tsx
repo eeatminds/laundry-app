@@ -14,7 +14,7 @@ export function MapBox(props: MapProps) {
     if (ready) ref.current?.injectJavaScript(`window.setMap(${JSON.stringify(message)});true;`);
   }, [ready, message]);
   return (
-    <View style={{ height: props.height || 220, borderRadius: 18, overflow: 'hidden' }}>
+    <View style={{ height: props.height || 220, borderRadius: props.flat ? 0 : 18, overflow: 'hidden' }}>
       <WebView<object>
         ref={ref} source={{ uri: `${API}/map.html` }} scrollEnabled={false} nestedScrollEnabled
         onMessage={(e) => {

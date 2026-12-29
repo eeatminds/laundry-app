@@ -16,7 +16,7 @@ export function commonRoutes(ctx) {
     res.json({
       demo: config.demo, categories: CATEGORIES, supportPhone: s.supportPhone, onlinePay: Boolean(money.provider()),
       member: { price: s.memberPrice, days: s.memberDays, minOrder: s.memberMinOrder }, referralReward: s.referralReward,
-      driverReferral: { bonus: s.driverReferralBonus, trips: s.driverReferralTrips }, commissionPct: s.commissionPct, radiusKm: s.radiusKm,
+      driverReferral: { bonus: s.driverReferralBonus, trips: s.driverReferralTrips }, commissionPct: s.commissionPct, radiusKm: s.radiusKm, adPricePerDay: s.adPricePerDay,
       demoPoint: config.demo ? { lat: 12.9719, lng: 77.6412 } : null,
     });
   });
@@ -59,7 +59,7 @@ export function commonRoutes(ctx) {
     const u = req.user;
     const marks = ACTIVE.map(() => '?').join(',');
     if (db.get(`SELECT 1 FROM orders WHERE user_id = ? AND status IN (${marks})`, u.id, ...ACTIVE)) throw conflict('Finish or cancel your running orders first.');
-    if (db.get(`SELECT 1 FROM orders o JOIN shops s ON s.id = o.shop_id WHERE s.owner_id = ? AND o.status IN (${marks})`, u.id, ...ACTIVE)) throw conflict('Your shop still has running orders.');
+    if (db.get(`SELECT 1 FROM orders o JOIN shops s ON s.id IN (o.shop_id, o.work_shop_id) WHERE s.owner_id = ? AND o.status IN (${marks})`, u.id, ...ACTIVE)) throw conflict('Your shop still has running orders.');
     const d = db.get('SELECT * FROM drivers WHERE user_id = ?', u.id);
     if (d) {
       if (db.get("SELECT 1 FROM trips WHERE driver_id = ? AND status IN ('offered','assigned','arrived','collected')", d.id)) throw conflict('Finish your running trip first.');
@@ -70,6 +70,7 @@ export function commonRoutes(ctx) {
     if (u.wallet && !req.body?.giveUpWallet) throw conflict('You still have money in your wallet.', 'wallet');
     db.tx(() => {
       db.run("UPDATE shops SET status = 'closed', photo = NULL, phone = '', bank_name = '', bank_account = '', bank_ifsc = '', doc_id = NULL, doc_licence = NULL WHERE owner_id = ?", u.id);
+      db.run("UPDATE partnerships SET status = 'ended' WHERE hotel_id IN (SELECT id FROM shops WHERE owner_id = ?1) OR laundry_id IN (SELECT id FROM shops WHERE owner_id = ?1)", u.id);
       if (d) {
         db.update('drivers', d.id, {
           status: 'closed', online: 0, licence_no: '', pan: '', aadhaar_last4: '', bank_name: '', bank_account: '', bank_ifsc: '', emergency_name: '', emergency_phone: '',
@@ -77,7 +78,7 @@ export function commonRoutes(ctx) {
         });
       }
       files.removeAllOf(u.id);
-      for (const t of ['addresses', 'favourites', 'push_tokens', 'notifications', 'sessions']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
+      for (const t of ['addresses', 'favourites', 'push_tokens', 'notifications', 'sessions', 'schedules']) db.run(`DELETE FROM ${t} WHERE user_id = ?`, u.id);
       db.run("UPDATE orders SET address = json_set(address, '$.house', '', '$.landmark', '') WHERE user_id = ?", u.id);
       db.update('users', u.id, { phone: null, name: 'Deleted user', email: '', wallet: 0, deleted: 1 });
     });
@@ -108,7 +109,8 @@ export function commonRoutes(ctx) {
   function chatSide(req) {
     const channel = oneOf(req.params.channel, 'Chat', ['driver', 'shop', 'shopdriver']);
     const o = orders.get(Number(req.params.id));
-    const shop = orders.shopOf(o.shop_id);
+    // The driver talks to whoever has the clothes; the customer talks to the shop they booked.
+    const shop = channel === 'shopdriver' ? orders.workShopOf(o) : orders.shopOf(o.shop_id);
     const trip = orders.liveTrip(o.id);
     const driverUser = trip?.driver_id && trip.status !== 'offered' ? db.get('SELECT user_id FROM drivers WHERE id = ?', trip.driver_id).user_id : null;
     let me = null;
@@ -119,13 +121,13 @@ export function commonRoutes(ctx) {
     if (!me) throw denied('This chat is closed.');
     const other = { driver: { customer: 'driver', driver: 'customer' }, shop: { customer: 'shop', shop: 'customer' }, shopdriver: { shop: 'driver', driver: 'shop' } }[channel][me];
     const target = other === 'driver' ? ['driver', driverUser] : other === 'shop' ? ['customer', shop.owner_id] : ['customer', o.user_id];
-    return { o, channel, me, other, target, open: ACTIVE.includes(o.status) && Boolean(target[1]) };
+    return { o, channel, me, other, target, shop, open: ACTIVE.includes(o.status) && Boolean(target[1]) };
   }
   // A new driver must not read what was said to the one before.
   const since = (c) => (c.channel === 'shop' ? 0 : orders.liveTrip(c.o.id)?.assigned_at || now());
   r.get('/orders/:id/chat/:channel', any, (req, res) => {
     const c = chatSide(req);
-    const names = { customer: 'Customer', shop: orders.shopOf(c.o.shop_id).name, driver: 'Driver' };
+    const names = { customer: 'Customer', shop: c.shop.name, driver: 'Driver' };
     res.json({
       me: c.me, with: names[c.other], code: c.o.code, open: c.open,
       messages: db.all('SELECT id, sender, text, at FROM chats WHERE order_id = ? AND channel = ? AND at >= ? ORDER BY id', c.o.id, c.channel, since(c)).map((m) => ({ ...m, when: views.when(m.at) })),
@@ -137,7 +139,7 @@ export function commonRoutes(ctx) {
     const text = str(req.body.text, 'Message', { min: 1, max: 500 });
     db.insert('chats', { order_id: c.o.id, channel: c.channel, sender: c.me, text, at: now() });
     const [app, userId] = c.target;
-    const names = { customer: 'Customer', shop: orders.shopOf(c.o.shop_id).name, driver: 'Driver' };
+    const names = { customer: 'Customer', shop: c.shop.name, driver: 'Driver' };
     notify.send(app, userId, { title: `${names[c.me]} · ${c.o.code}`, body: text, link: `/chat/${c.o.id}/${c.channel}` });
     notify.touch(req.app_, req.user.id);
     res.json({ ok: true });
@@ -159,7 +161,7 @@ export function commonRoutes(ctx) {
       const o = orders.get(num(req.body.orderId, 'Order', { integer: true }));
       const mine = req.app_ === 'driver'
         ? db.get('SELECT 1 FROM trips t JOIN drivers d ON d.id = t.driver_id WHERE t.order_id = ? AND d.user_id = ?', o.id, req.user.id)
-        : o.user_id === req.user.id || orders.shopOf(o.shop_id).owner_id === req.user.id;
+        : [o.user_id, orders.shopOf(o.shop_id).owner_id, orders.workShopOf(o).owner_id].includes(req.user.id);
       if (!mine) throw denied();
       orderId = o.id;
     }

@@ -22,6 +22,12 @@ export function createFiles({ db, config, now, secret }) {
   mkdirSync(dir, { recursive: true });
   const sign = (id, exp) => createHmac('sha256', secret).update(`${id}.${exp}`).digest('base64url');
 
+  function check(id, exp, sig) {
+    const good = Buffer.from(sign(id, exp));
+    const given = Buffer.from(String(sig || ''));
+    if (good.length !== given.length || !timingSafeEqual(good, given) || Number(exp) < now()) throw denied('This link has expired. Open it again from the app.');
+  }
+
   return {
     save(userId, { kind, data }) {
       oneOf(kind, 'Kind', KINDS);
@@ -53,10 +59,14 @@ export function createFiles({ db, config, now, secret }) {
       const exp = (Math.floor(now() / HOUR) + 7) * HOUR;
       return `/files/${id}?e=${exp}&s=${sign(id, exp)}`;
     },
+    /** A private page, such as a bill, that a browser can open without logging in. */
+    link(path) {
+      const exp = (Math.floor(now() / HOUR) + 7) * HOUR;
+      return `${path}?e=${exp}&s=${sign(path, exp)}`;
+    },
+    check,
     open(id, exp, sig) {
-      const good = Buffer.from(sign(id, exp));
-      const given = Buffer.from(String(sig || ''));
-      if (good.length !== given.length || !timingSafeEqual(good, given) || Number(exp) < now()) throw denied('This link has expired.');
+      check(id, exp, sig);
       const f = db.get('SELECT * FROM files WHERE id = ?', id);
       if (!f) throw missing('File');
       return { mime: f.mime, body: readFileSync(join(dir, f.id)) };

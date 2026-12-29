@@ -1,15 +1,15 @@
 import { router } from 'expo-router';
-import { Empty, Load, Screen, T, useApi } from '@laundry/shared';
-import { OrderRow } from '../../parts';
+import { Empty, Load, Screen, Skeleton, T, useApi } from '@laundry/shared';
+import { Dock, OrderRow } from '../../parts';
 
 export default function Orders() {
   const list = useApi<any[]>('/orders');
   return (
-    <Screen title="Your orders" tabs onRefresh={list.reload}>
-      <Load of={list}>{(rows) => {
+    <Screen title="Your orders" tabs onRefresh={list.reload} over={<Dock />}>
+      <Load of={list} wait={<Skeleton rows={4} height={140} />}>{(rows) => {
         const active = rows.filter((o: any) => o.active);
         const past = rows.filter((o: any) => !o.active);
-        if (!rows.length) return <Empty icon="bag" title="No orders yet" text="Book your first pickup and follow it here." action="Find a shop" onAction={() => router.navigate('/')} />;
+        if (!rows.length) return <Empty icon="bag" art="bag" title="No orders yet" text="Book your first pickup and follow it here." action="Find a shop" onAction={() => router.navigate('/')} />;
         return (
           <>
             {active.length ? <T v="head" style={{ marginBottom: 10 }}>Running</T> : null}

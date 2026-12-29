@@ -5,6 +5,7 @@ import { Platform, Share } from 'react-native';
 import { API } from './api';
 
 const open = (url: string) => Linking.openURL(url).catch(() => {});
+export const openLink = open;
 export const call = (phone: string) => open(`tel:${phone.length === 10 ? `+91${phone}` : phone}`);
 /** Turn-by-turn directions in the phone's map app. */
 export const directions = (p: { lat: number; lng: number }) => open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=two-wheeler`);

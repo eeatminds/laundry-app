@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { createAuth } from './auth.js';
+import { billPage } from './bill-page.js';
 import { SERVER_ROOT } from './config.js';
 import { createDispatch } from './dispatch.js';
 import { createFiles } from './files.js';
@@ -97,6 +98,7 @@ export function createApp({ db, config, logger = console, now = Date.now, fetchI
     res.type(f.mime).send(f.body);
   });
   app.use(payPage(ctx));
+  app.use(billPage(ctx));
 
   // --- pages ------------------------------------------------------------------------
   const leaflet = dirname(createRequire(import.meta.url).resolve('leaflet/dist/leaflet.js'));

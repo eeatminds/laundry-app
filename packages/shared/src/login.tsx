@@ -1,10 +1,12 @@
 // Phone number -> code -> name. The same screens open both apps.
 
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Animated, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { patch, post } from './api';
-import { Icon } from './icons';
+import { Art } from './art';
+import { Rope } from './line';
+import { Bob, useLoop } from './motion';
 import { useAction, useSession } from './session';
 import { C } from './theme';
 import { Btn, Field, Notice, Row, Screen, T } from './ui';
@@ -34,16 +36,11 @@ export function LoginScreen({ name, line, dark }: { name: string; line: string; 
   const verify = () => run(async () => login((await post('/auth/verify', { phone, code, app })).token));
 
   return (
-    <Screen pad={false} bg={C.paper}>
-      <View style={[s.hero, { paddingTop: inset.top + 44, backgroundColor: dark ? C.ink : C.neel }]}>
-        {/* A care label: the four symbols your clothes go through. */}
-        <Row gap={0} style={s.care}>
-          {['hanger', 'wash', 'iron', 'bike'].map((i, n) => (
-            <View key={i} style={[s.careCell, n < 3 && { borderRightWidth: 1.5, borderRightColor: '#CAD1E6' }]}><Icon name={i} size={30} color={dark ? C.ink : C.neel} /></View>
-          ))}
-        </Row>
-        <T v="display" color="#fff" style={{ marginTop: 26, fontSize: 42, lineHeight: 46 }}>{name}</T>
-        <T color={dark ? '#C6CCE4' : '#D8DEFF'} style={{ marginTop: 6, fontSize: 17 }}>{line}</T>
+    <Screen pad={false} bg={C.paper} dark>
+      <View style={{ backgroundColor: dark ? C.ink : C.neel, paddingTop: inset.top + 26, borderBottomLeftRadius: 32, borderBottomRightRadius: 32, overflow: 'hidden' }}>
+        <T v="display" color="#fff" style={{ marginHorizontal: 22, fontSize: 54, lineHeight: 58 }}>{name}</T>
+        <T color={dark ? '#C6CCE4' : '#D8DEFF'} style={{ marginHorizontal: 22, marginTop: 4, fontSize: 18, lineHeight: 25 }}>{line}</T>
+        {dark ? <View style={{ alignItems: 'center', marginTop: 18, marginBottom: 20 }}><Bob by={3} ms={420}><Art name="rider" size={214} width={268} /></Bob></View> : <Laundry />}
       </View>
       <View style={{ padding: 20, paddingTop: 26 }}>
         {!sent ? (
@@ -85,8 +82,18 @@ export function NameScreen({ referral }: { referral: boolean }) {
     </Screen>
   );
 }
-const s = StyleSheet.create({
-  hero: { paddingHorizontal: 20, paddingBottom: 34, borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
-  care: { backgroundColor: '#fff', borderRadius: 10, alignSelf: 'flex-start', overflow: 'hidden' },
-  careCell: { paddingHorizontal: 15, paddingVertical: 11 },
-});
+/** A washing line across the page, with clothes that move a little in the wind. */
+function Laundry() {
+  const v = useLoop(1900, { back: true });
+  const hang = (name: string, size: number, i: number) => (
+    <View key={name} style={{ width: 118, alignItems: 'center' }}>
+      <Rope width={118} />
+      <Animated.View style={{ marginTop: -13, zIndex: -1, transformOrigin: 'top', transform: [{ rotate: v.interpolate({ inputRange: [0, 1], outputRange: i % 2 ? ['3deg', '-2deg'] : ['-2deg', '3deg'] }) }] }}><Art name={name} size={size} /></Animated.View>
+    </View>
+  );
+  return (
+    <View aria-hidden style={{ flexDirection: 'row', justifyContent: 'center', marginTop: 24, marginHorizontal: -40, height: 158 }}>
+      {[['trousers', 104], ['tshirt', 108], ['dress', 112], ['uniform', 106], ['towels', 88]].map(([n, size], i) => hang(String(n), Number(size), i))}
+    </View>
+  );
+}

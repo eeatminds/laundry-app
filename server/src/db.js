@@ -174,7 +174,31 @@ CREATE TABLE IF NOT EXISTS notifications (
   title TEXT NOT NULL, body TEXT NOT NULL, link TEXT NOT NULL DEFAULT '', read INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_notifications ON notifications(user_id, app, id);
+
+-- A pickup that books itself again every week or two.
+CREATE TABLE IF NOT EXISTS schedules (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), shop_id INTEGER NOT NULL REFERENCES shops(id),
+  body TEXT NOT NULL, every_days INTEGER NOT NULL, next_at INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+  last_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_schedules_next ON schedules(active, next_at);
+-- A hotel that takes orders and a laundry that does the washing for it.
+CREATE TABLE IF NOT EXISTS partnerships (
+  id INTEGER PRIMARY KEY, hotel_id INTEGER NOT NULL REFERENCES shops(id), laundry_id INTEGER NOT NULL REFERENCES shops(id),
+  share_pct INTEGER NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE (hotel_id, laundry_id)
+);
 `;
+
+// Columns that came after the first version, added to older databases when the server starts.
+const ADDED = [
+  ['services', 'photo', 'TEXT'],
+  ['shops', 'auto_accept', 'INTEGER NOT NULL DEFAULT 0'],
+  ['shops', 'featured_until', 'INTEGER NOT NULL DEFAULT 0'],
+  ['orders', 'hidden', 'INTEGER NOT NULL DEFAULT 0'],
+  ['orders', 'door', "TEXT NOT NULL DEFAULT '[]'"],
+  ['orders', 'work_shop_id', 'INTEGER'], // the partner laundry that washes it, when it is not the shop itself
+  ['orders', 'work_share_pct', 'INTEGER NOT NULL DEFAULT 0'],
+];
 
 // Everything the operator can change on the admin Settings page.
 export const DEFAULT_SETTINGS = {
@@ -205,6 +229,7 @@ export const DEFAULT_SETTINGS = {
   memberPrice: 9900,
   memberDays: 30,
   memberMinOrder: 19900,
+  adPricePerDay: 9900, // a shop's place at the top of the list, taken from its earnings
 };
 
 export function openDb(file) {
@@ -212,6 +237,10 @@ export function openDb(file) {
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   raw.exec(SCHEMA);
+  for (const [table, column, type] of ADDED) {
+    if (!raw.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) raw.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
+  raw.exec('CREATE INDEX IF NOT EXISTS idx_orders_work ON orders(work_shop_id, status); CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);');
   const cache = new Map();
   const stmt = (sql) => {
     if (!cache.has(sql)) cache.set(sql, raw.prepare(sql));

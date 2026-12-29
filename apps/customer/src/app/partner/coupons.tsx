@@ -27,7 +27,7 @@ export default function Coupons() {
           <T v="head" style={{ marginTop: 10 }}>{c.title}</T>
           <Toggle label={c.active ? 'Customers can use it' : 'Stopped'} on={c.active} onChange={(on) => run(async () => list.setData(await post(`/partner/${shop.id}/coupons/${c.id}/active`, { on })))} />
         </Card>
-      )) : <Empty icon="tag" title="No offers yet" text="A first-order discount is a good way to start. The discount comes out of your share." action="Make an offer" onAction={() => setD(BLANK)} />}</Load>
+      )) : <Empty icon="tag" art="ticket" title="No offers yet" text="A first-order discount is a good way to start. The discount comes out of your share." action="Make an offer" onAction={() => setD(BLANK)} />}</Load>
       <Sheet open={Boolean(d)} onClose={() => setD(null)} title="New offer">
         {d ? (
           <>

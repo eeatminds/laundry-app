@@ -29,3 +29,7 @@ export const ORDER_STATUS: Record<string, { label: string; tone: 'blue' | 'amber
   cancelled: { label: 'Cancelled', tone: 'red' },
 };
 export const STAGE_LABEL: Record<string, string> = { washing: 'Washing', drying: 'Drying', ironing: 'Ironing', packing: 'Packing' };
+export const DOOR_LABEL: Record<string, string> = { no_bell: 'Do not ring the bell', call: 'Call when you arrive', gate: 'Meet at the gate' };
+/** A deal in two short pieces: "20% off" and "above ₹400, up to ₹150". */
+export const dealBig = (d: any) => (d.kind === 'pct' ? `${d.value}% off` : d.kind === 'flat' ? `${money(d.value)} off` : 'Free delivery');
+export const dealSmall = (d: any) => [d.minOrder ? `above ${money(d.minOrder)}` : '', d.maxDiscount ? `up to ${money(d.maxDiscount)}` : ''].filter(Boolean).join(', ') || 'on any order';

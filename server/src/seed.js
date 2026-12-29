@@ -1,6 +1,7 @@
 // Sample shops, people and offers for demo mode. All names and numbers are made up.
 
-import { DAY, code } from './util.js';
+import { deliveryFee, driverFare, priceOrder } from './pricing.js';
+import { DAY, HOUR, MIN, code, distanceKm, startOfDay } from './util.js';
 
 const PEOPLE = [
   { phone: '9000000001', name: 'Asha Rao' },
@@ -22,7 +23,8 @@ const SHOPS = [
     items: [['shoes', 'Sneakers', 'piece', 299], ['shoes', 'Leather shoes', 'piece', 399], ['shoes', 'Handbag', 'piece', 499], ['dry_clean', 'Leather jacket', 'piece', 899]] },
 ];
 
-export function seedDemo({ db, now }) {
+/** `history` adds two weeks of made-up past orders, so charts, best sellers and reviews are not empty. */
+export function seedDemo({ db, now, tz }, { history = false } = {}) {
   if (db.get('SELECT 1 FROM users')) return;
   db.tx(() => {
     const users = PEOPLE.map((p) => db.insert('users', { ...p, referral_code: code(6), created_at: now() }));
@@ -48,5 +50,65 @@ export function seedDemo({ db, now }) {
     coupon({ code: 'FREERIDE', title: 'Free pickup and delivery above ₹299', kind: 'delivery', value: 0, min_order: 29900, per_user: 3 });
     coupon({ code: 'BUBBLE20', shop_id: shopIds[0], title: '20% off above ₹400', kind: 'pct', value: 20, max_discount: 15000, min_order: 40000, per_user: 5 });
     coupon({ code: 'MARIGOLD75', shop_id: shopIds[1], title: 'Flat ₹75 off above ₹600', kind: 'flat', value: 7500, min_order: 60000, per_user: 5 });
+    if (history) addHistory({ db, now, tz }, shopIds);
   });
+}
+
+const REVIEWS = [
+  [5, 'Shirts came back crisp and on hangers.'], [5, 'Picked up on time, back the next day.'], [4, 'Good wash. One sock went missing but they found it.'], [5, 'The blanket smells fresh and feels soft again.'],
+  [4, 'Clean and neatly folded.'], [5, 'My silk saree looks new.'], [3, 'Fine, but a little late.'], [5, 'Very careful with the collar stains.'], [4, 'Fair price for the weight.'], [5, 'Quick reply when I asked about a stain.'],
+];
+function addHistory({ db, now, tz }, shopIds) {
+  // A small fixed-number generator: the demo looks the same every time.
+  let n = 7;
+  const next = (max) => { n = (n * 16807) % 2147483647; return n % max; };
+  const settings = db.settings();
+  const people = [['Nisha Patel', 12.9745, 77.6432], ['Arjun Menon', 12.9688, 77.6401], ['Fatima Sheikh', 12.9762, 77.6377], ['David Thomas', 12.9671, 77.6433], ['Kavya Reddy', 12.9731, 77.6362]].map(([name, lat, lng], i) => ({
+    id: db.insert('users', { phone: `900000002${i}`, name, referral_code: code(6), created_at: now() - 30 * DAY }), lat, lng,
+  }));
+  const drivers = db.all('SELECT id FROM drivers ORDER BY id').map((d) => d.id);
+  const today = startOfDay(now(), tz);
+  for (let i = 0; i < 64; i++) {
+    const shop = db.get('SELECT * FROM shops WHERE id = ?', shopIds[[0, 1, 0, 2, 1, 0, 3, 4][i % 8]]);
+    const u = people[next(people.length)];
+    const done = Math.min(today - (13 - Math.floor(i / 4.6)) * DAY + (10 + next(9)) * HOUR + next(60) * MIN, now() - (70 - i) * MIN);
+    const services = db.all('SELECT * FROM services WHERE shop_id = ? ORDER BY id', shop.id);
+    const picked = [services[next(2)], ...(next(3) ? [] : [services[2 + next(services.length - 2)]])];
+    const lines = picked.map((x) => ({ x, price: x.price, qty: x.unit === 'kg' ? 3 + next(8) / 2 : 2 + next(6) }));
+    const km = distanceKm(u, shop);
+    const bill = priceOrder({ lines, shop, express: false, coupon: null, tip: next(3) ? 0 : 2000, settings, platformFee: settings.platformFee, delivery: deliveryFee({ km, isMember: false, subtotal: 0, settings }) });
+    const start = done - (shop.turnaround_hours + 4) * HOUR;
+    const id = db.insert('orders', {
+      code: code(6), user_id: u.id, shop_id: shop.id, status: 'delivered', address: JSON.stringify({ label: 'Home', house: '', area: 'Indiranagar', landmark: '', lat: u.lat, lng: u.lng }),
+      distance_km: km, pickup_start: start, pickup_end: start + 2 * HOUR, deliver_by: done, estimate: bill.total, ...bill, billed: 1, pay_method: 'online', paid: 1, paid_via: 'online', bags: 1,
+      pickup_code: '0000', shop_in_code: '0000', shop_out_code: '0000', delivery_code: '0000', created_at: start - HOUR, delivered_at: done,
+    });
+    for (const l of lines) db.insert('order_items', { order_id: id, service_id: l.x.id, category: l.x.category, name: l.x.name, unit: l.x.unit, price: l.price, est_qty: l.qty, qty: l.qty });
+    db.insert('order_events', { order_id: id, status: 'delivered', actor: 'driver', at: done });
+    db.insert('shop_ledger', { shop_id: shop.id, kind: 'order', amount: bill.shop_earning, order_id: id, note: 'Past order', at: done });
+    const driver = drivers[next(drivers.length)];
+    for (const [leg, at] of [['pickup', start + HOUR], ['delivery', done]]) {
+      const fare = driverFare(km, settings);
+      db.insert('trips', { order_id: id, leg, status: 'completed', driver_id: driver, distance_km: km, fare, dispatch_at: at - HOUR, created_at: at - HOUR, assigned_at: at - HOUR / 2, completed_at: at });
+      db.insert('driver_ledger', { driver_id: driver, kind: 'trip', amount: fare, order_id: id, note: leg === 'pickup' ? 'Pickup' : 'Delivery', at });
+    }
+    if (bill.tip) db.insert('driver_ledger', { driver_id: driver, kind: 'tip', amount: bill.tip, order_id: id, note: 'Tip', at: done });
+    if (i % 3 === 0) {
+      const [stars, comment] = REVIEWS[(i / 3) % REVIEWS.length];
+      db.insert('reviews', { order_id: id, user_id: u.id, shop_id: shop.id, driver_id: driver, shop_stars: stars, driver_stars: 5, comment, at: done + HOUR });
+      db.run('UPDATE shops SET rating_sum = rating_sum + ?, rating_count = rating_count + 1 WHERE id = ?', stars, shop.id);
+    }
+  }
+  // Money earned more than a week ago has already been paid out.
+  const week = today - 7 * DAY;
+  for (const [kind, table, col, ids] of [['shop', 'shop_ledger', 'shop_id', shopIds], ['driver', 'driver_ledger', 'driver_id', drivers]]) {
+    for (const ref of ids) {
+      const amount = db.get(`SELECT COALESCE(SUM(amount), 0) n FROM ${table} WHERE ${col} = ? AND at < ?`, ref, week).n;
+      if (!amount) continue;
+      const id = db.insert('payouts', { kind, ref_id: ref, amount, status: 'paid', utr: `DEMO${1000 + ref}`, created_at: week, paid_at: week });
+      db.insert(table, { [col]: ref, kind: 'payout', amount: -amount, note: `Payout ${id}`, at: week });
+    }
+  }
+  db.insert('partnerships', { hotel_id: shopIds[1], laundry_id: shopIds[0], share_pct: 65, status: 'active', created_at: week });
+  db.update('shops', shopIds[1], { featured_until: now() + 14 * DAY });
 }

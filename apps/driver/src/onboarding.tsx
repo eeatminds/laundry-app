@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Btn, C, Card, Icon, ListRow, money, Notice, post, Row, Screen, T, useAction, useSession } from '@laundry/shared';
+import { Art, Btn, C, Card, Icon, ListRow, money, Notice, post, Row, Screen, T, useAction, useSession } from '@laundry/shared';
 import { DetailsForm, Part, partDone, PARTS } from './details';
 import { useDriver } from './driver-state';
 
@@ -19,7 +19,7 @@ export function Onboarding() {
     return (
       <Screen title={wait ? 'We are checking your details' : 'Your account is paused'} onRefresh={reload}>
         <Card style={{ alignItems: 'center', paddingVertical: 32, gap: 12 }}>
-          <Icon name={wait ? 'clock' : 'help'} size={56} color={wait ? C.neel : C.rose} />
+          {wait ? <Art name="medal" size={110} /> : <Icon name="help" size={56} color={C.rose} />}
           <T v="title" center>{wait ? 'Almost there' : 'You cannot take trips now'}</T>
           <T center color={C.mute}>{wait ? 'Our office is looking at your documents. This page changes by itself when you are approved.' : d.rejectReason || 'Please contact our office.'}</T>
         </Card>
@@ -40,7 +40,8 @@ export function Onboarding() {
   }
   return (
     <Screen title={`Hello ${me?.name?.split(' ')[0] || ''}`}>
-      <Card style={{ backgroundColor: C.ink, paddingVertical: 24 }}>
+      <Card style={{ backgroundColor: C.ink, paddingVertical: 22 }}>
+        <Art name="rider" size={132} width={165} style={{ marginBottom: 12 }} />
         <T v="display" color={C.marigold}>Start earning</T>
         <T color="#C6CCE4" style={{ marginTop: 8 }}>Fill in five short steps. You keep the full trip fare and all tips.</T>
         {config?.driverReferral ? <T v="small" color="#C6CCE4" style={{ marginTop: 8 }}>Bring a friend later and earn {money(config.driverReferral.bonus)}.</T> : null}

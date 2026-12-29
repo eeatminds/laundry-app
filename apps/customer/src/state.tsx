@@ -6,12 +6,12 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { get, useApi, useSession } from '@laundry/shared';
 
 export type Mode = 'customer' | 'partner';
-export type Cart = { shopId: number; shopName: string; items: Record<number, { name: string; unit: string; price: number; qty: number }> };
+export type Cart = { shopId: number; shopName: string; items: Record<number, { name: string; unit: string; price: number; qty: number; category?: string; photo?: string }> };
 type Place = { lat: number; lng: number; label: string; line: string; addressId?: number };
 
 type State = {
   mode: Mode | null; modeReady: boolean; setMode: (m: Mode) => void;
-  cart: Cart | null; setItem: (shop: { id: number; name: string }, item: { id: number; name: string; unit: string; price: number }, qty: number) => void; setCart: (c: Cart | null) => void;
+  cart: Cart | null; setItem: (shop: { id: number; name: string }, item: { id: number; name: string; unit: string; price: number; category?: string; photo?: string }, qty: number) => void; setCart: (c: Cart | null) => void;
   addresses: any[] | null; setAddresses: (a: any[]) => void; place: Place | null; choose: (p: Place) => void;
   shops: any[] | null; shop: any; pickShop: (id: number) => void; reloadShops: () => Promise<void>;
 };
@@ -52,7 +52,7 @@ export function AppState({ children }: { children: ReactNode }) {
   const setItem: State['setItem'] = useCallback((shop, item, qty) => {
     const same = cart?.shopId === shop.id ? cart : { shopId: shop.id, shopName: shop.name, items: {} };
     const items = { ...same.items };
-    if (qty > 0) items[item.id] = { name: item.name, unit: item.unit, price: item.price, qty };
+    if (qty > 0) items[item.id] = { name: item.name, unit: item.unit, price: item.price, qty, category: item.category, photo: item.photo };
     else delete items[item.id];
     saveCart(Object.keys(items).length ? { ...same, items } : null);
   }, [cart, saveCart]);

@@ -23,9 +23,10 @@ export function adminRoutes(ctx) {
       `SELECT COALESCE(SUM(total), 0) sales, COALESCE(SUM(commission + delivery_fee + platform_fee + rounding - (discount - shop_discount)), 0) ours, COUNT(*) n
        FROM orders WHERE status = 'delivered' AND delivered_at >= ?`, startOfDay(now(), tz, -29));
     const paidDrivers = db.get("SELECT COALESCE(SUM(amount), 0) n FROM driver_ledger WHERE kind IN ('trip','bonus') AND at >= ?", startOfDay(now(), tz, -29)).n;
+    const ads = -db.get("SELECT COALESCE(SUM(amount), 0) n FROM shop_ledger WHERE kind = 'ad' AND at >= ?", startOfDay(now(), tz, -29)).n;
     res.json({
       today: { ...day(today), sales: db.get("SELECT COALESCE(SUM(total), 0) n FROM orders WHERE status = 'delivered' AND delivered_at >= ?", today).n },
-      month: { ...money30, driverPay: paidDrivers, margin: money30.ours - paidDrivers },
+      month: { ...money30, ads, driverPay: paidDrivers, margin: money30.ours + ads - paidDrivers },
       days: Array.from({ length: 14 }, (_, i) => {
         const from = startOfDay(now(), tz, i - 13);
         return { label: views.when(from).split(',')[0], ...day(from) };
@@ -98,7 +99,7 @@ export function adminRoutes(ctx) {
     const o = orders.get(Number(id));
     const u = db.get('SELECT id, name, phone FROM users WHERE id = ?', o.user_id);
     return {
-      ...views.order(o), customer: u, address: JSON.parse(o.address), commission: o.commission, shopEarning: o.shop_earning,
+      ...views.order(o), customer: u, address: JSON.parse(o.address), commission: o.commission, shopEarning: o.shop_earning, partnerShare: orders.workShare(o),
       trips: db.all('SELECT * FROM trips WHERE order_id = ? ORDER BY id', o.id).map((t) => ({ id: t.id, leg: t.leg, status: t.status, fare: t.fare, bonus: t.bonus, photo: files.url(t.photo), driverId: t.driver_id, driver: t.driver_id ? db.get('SELECT u.name, u.phone FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.id = ?', t.driver_id) : null })),
       // The office can read out a code when a phone is dead.
       codes: { pickup: o.pickup_code, shopIn: o.shop_in_code, shopOut: o.shop_out_code, delivery: o.delivery_code },
@@ -204,6 +205,7 @@ export function adminRoutes(ctx) {
     dispatchLeadMinutes: [0, 180], offerSeconds: [15, 300], driverRadiusKm: [1, 100], maxTripsPerDriver: [1, 5], driverBase: [0, 100000], driverPerKm: [0, 20000],
     peakFrom: (v) => clock(v, 'Peak start'), peakTo: (v) => clock(v, 'Peak end'), peakBonus: [0, 100000], driverCashLimit: [0, 10000000],
     driverReferralBonus: [0, 1000000], driverReferralTrips: [1, 1000], referralReward: [0, 100000], memberPrice: [100, 1000000], memberDays: [1, 400], memberMinOrder: [0, 1000000],
+    adPricePerDay: [0, 1000000],
     dailyTargets: (v) => {
       if (!Array.isArray(v) || v.length > 6) throw bad('Daily targets are not valid.');
       return v.map((t) => ({ trips: num(t.trips, 'Trips', { min: 1, max: 100, integer: true }), bonus: num(t.bonus, 'Bonus', { min: 0, max: 1000000, integer: true }) })).sort((a, b) => a.trips - b.trips);

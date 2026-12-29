@@ -1,7 +1,7 @@
 // Turns database rows into what each kind of person is allowed to see.
 
 import { whenLabel } from './slots.js';
-import { distanceKm, etaMinutes, localParts, timeLabel } from './util.js';
+import { DAY, distanceKm, etaMinutes, localParts, timeLabel } from './util.js';
 
 export const CATEGORIES = [
   { id: 'wash_fold', name: 'Wash & fold', icon: 'wash' },
@@ -22,10 +22,21 @@ export function createViews(ctx) {
   const me = (u) => ({
     id: u.id, phone: u.phone, name: u.name, email: u.email, wallet: u.wallet,
     memberUntil: u.member_until > now() ? u.member_until : 0, memberUntilLabel: u.member_until > now() ? when(u.member_until) : '',
-    referralCode: u.referral_code,
+    referralCode: u.referral_code, saved: db.get("SELECT COALESCE(SUM(discount), 0) n FROM orders WHERE user_id = ? AND status = 'delivered'", u.id).n,
   });
 
-  const service = (s) => ({ id: s.id, category: s.category, name: s.name, note: s.note, unit: s.unit, price: s.price, active: Boolean(s.active) });
+  /** How often each item was ordered in the last 60 days. Counted again every five minutes. */
+  let counted = { at: -1, map: new Map() };
+  function sold(serviceId) {
+    const at = Math.floor(now() / 300_000);
+    if (counted.at !== at) {
+      const rows = db.all("SELECT i.service_id id, COUNT(*) n FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.status != 'cancelled' AND o.created_at > ? GROUP BY i.service_id", now() - 60 * DAY);
+      counted = { at, map: new Map(rows.map((r) => [r.id, r.n])) };
+    }
+    return counted.map.get(serviceId) || 0;
+  }
+
+  const service = (s) => ({ id: s.id, category: s.category, name: s.name, note: s.note, unit: s.unit, price: s.price, active: Boolean(s.active), photo: files.url(s.photo), photoId: s.photo });
   const coupon = (c) => ({
     id: c.id, code: c.code, title: c.title, kind: c.kind, value: c.value, maxDiscount: c.max_discount, minOrder: c.min_order,
     firstOrder: Boolean(c.first_order), perUser: c.per_user, usageLimit: c.usage_limit, endsAt: c.ends_at, active: Boolean(c.active), shopId: c.shop_id,
@@ -38,7 +49,7 @@ export function createViews(ctx) {
     const shown = category ? prices.filter((p) => p.category === category) : prices;
     const kg = shown.filter((p) => p.unit === 'kg').sort((a, b) => a.price - b.price)[0];
     const piece = shown.filter((p) => p.unit === 'piece').sort((a, b) => a.price - b.price)[0];
-    const best = db.get('SELECT title FROM coupons WHERE shop_id = ? AND active = 1 AND (ends_at = 0 OR ends_at > ?) ORDER BY value DESC', s.id, now());
+    const best = db.get('SELECT * FROM coupons WHERE shop_id = ? AND active = 1 AND (ends_at = 0 OR ends_at > ?) ORDER BY value DESC', s.id, now());
     const open = orders.isOpen(s);
     return {
       id: s.id, name: s.name, kind: s.kind, about: s.about, address: s.address, lat: s.lat, lng: s.lng, photo: files.url(s.photo),
@@ -46,7 +57,8 @@ export function createViews(ctx) {
       open, accepting: Boolean(s.accepting), hours: `${timeLabel(mins(s.open_time))} – ${timeLabel(mins(s.close_time))}`,
       from: kg || piece || null, categories: [...new Set(prices.map((p) => p.category))],
       minOrder: s.min_order, turnaroundHours: s.turnaround_hours, express: Boolean(s.express), expressHours: s.express_hours, expressPct: s.express_pct,
-      offer: best?.title || '', favourite: userId ? Boolean(db.get('SELECT 1 FROM favourites WHERE user_id = ? AND shop_id = ?', userId, s.id)) : false,
+      offer: best?.title || '', deal: best ? { kind: best.kind, value: best.value, maxDiscount: best.max_discount, minOrder: best.min_order } : null,
+      featured: s.featured_until > now(), favourite: userId ? Boolean(db.get('SELECT 1 FROM favourites WHERE user_id = ? AND shop_id = ?', userId, s.id)) : false,
     };
   }
   const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -56,6 +68,7 @@ export function createViews(ctx) {
     ...shopCard(s), phone: s.phone, openTime: s.open_time, closeTime: s.close_time, daysOff: JSON.parse(s.days_off), gstin: s.gstin,
     docId: s.doc_id, docIdUrl: files.url(s.doc_id), docLicence: s.doc_licence, docLicenceUrl: files.url(s.doc_licence), photoId: s.photo,
     bankName: s.bank_name, bankAccount: s.bank_account, bankIfsc: s.bank_ifsc, status: s.status, rejectReason: s.reject_reason,
+    autoAccept: Boolean(s.auto_accept), featuredUntil: s.featured_until > now() ? when(s.featured_until) : '',
   });
 
   const driver = (d, u = db.get('SELECT * FROM users WHERE id = ?', d.user_id)) => ({
@@ -75,6 +88,7 @@ export function createViews(ctx) {
 
   function order(o, { full = true } = {}) {
     const s = orders.shopOf(o.shop_id);
+    const work = o.work_shop_id ? orders.workShopOf(o) : null;
     const out = {
       id: o.id, code: o.code, status: o.status, stage: o.stage, express: Boolean(o.express), asap: Boolean(o.asap),
       pickupLabel: o.asap ? 'As soon as possible' : `${when(o.pickup_start)} – ${timeLabel(localParts(o.pickup_end, tz).minutes)}`,
@@ -82,20 +96,21 @@ export function createViews(ctx) {
       createdAt: o.created_at, createdLabel: when(o.created_at), deliveredLabel: when(o.delivered_at),
       shop: { id: s.id, name: s.name, kind: s.kind, phone: s.phone, address: s.address, lat: s.lat, lng: s.lng, photo: files.url(s.photo) },
       total: o.total, estimate: o.estimate, billed: Boolean(o.billed), unwashed: Boolean(o.unwashed), payMethod: o.pay_method, paid: Boolean(o.paid), paidVia: o.paid_via,
+      washedBy: work ? { id: work.id, name: work.name, address: work.address, lat: work.lat, lng: work.lng } : null, private: Boolean(o.hidden),
       bags: o.bags, cancelReason: o.cancel_reason, cancelledBy: o.cancelled_by, refunded: o.refunded,
       itemSummary: orders.itemsOf(o.id).map((i) => i.name).join(', '),
     };
     if (!full) return out;
     const trip = orders.liveTrip(o.id);
     return {
-      ...out, items: items(o), bill: bill(o), timeline: timeline(o), prefs: JSON.parse(o.prefs), note: o.note, weighNote: o.weigh_note, weighPhoto: files.url(o.weigh_photo),
+      ...out, items: items(o), bill: bill(o), timeline: timeline(o), prefs: JSON.parse(o.prefs), note: o.note, door: JSON.parse(o.door), weighNote: o.weigh_note, weighPhoto: files.url(o.weigh_photo),
       trip: trip ? { id: trip.id, leg: trip.leg, status: trip.status === 'offered' ? 'searching' : trip.status, scheduledLabel: trip.dispatch_at > now() ? when(trip.dispatch_at) : null, driver: tripDriver(trip, o) } : null,
     };
   }
   function tripDriver(trip, o) {
     if (!trip.driver_id || trip.status === 'offered') return null;
     const d = db.get('SELECT d.*, u.name, u.phone FROM drivers d JOIN users u ON u.id = d.user_id WHERE d.id = ?', trip.driver_id);
-    const shop = orders.shopOf(o.shop_id);
+    const shop = orders.workShopOf(o);
     const home = JSON.parse(o.address);
     const goingHome = (trip.leg === 'pickup') === (trip.status !== 'collected');
     const target = goingHome ? home : shop;
@@ -112,31 +127,48 @@ export function createViews(ctx) {
       pickupCode: ['placed', 'accepted'].includes(o.status) ? o.pickup_code : null,
       deliveryCode: ['ready', 'out_for_delivery'].includes(o.status) ? o.delivery_code : null,
       canCancel: ['placed', 'accepted'].includes(o.status), canPay: Boolean(o.billed) && !o.paid && !['awaiting_approval', 'delivered', 'cancelled'].includes(o.status),
-      billRise: Math.max(0, o.total - o.estimate),
+      billRise: Math.max(0, o.total - o.estimate), billUrl: o.billed && o.status !== 'cancelled' ? files.link(`/bill/${o.id}`) : null,
     };
   }
-  function forShop(o, full = true) {
+  /** What an owner sees. A hotel that gave the work away only watches; the laundry doing it sees its own share. */
+  function forShop(o, userId, full = true) {
+    const front = orders.shopOf(o.shop_id).owner_id === userId;
+    const work = orders.workShopOf(o).owner_id === userId;
     const u = db.get('SELECT name, phone FROM users WHERE id = ?', o.user_id);
     const done = ['delivered', 'cancelled'].includes(o.status);
     const base = { ...order(o, { full }), earning: o.shop_earning, commission: o.commission, customer: { name: firstName(u.name), phone: done ? null : u.phone, area: JSON.parse(o.address).area } };
+    const hotel = base.shop;
     delete base.shop;
+    base.canDecide = front;
+    base.canWork = work;
+    base.partnerShare = orders.workShare(o);
+    if (o.work_shop_id) base.earning = front && work ? o.shop_earning : front ? o.shop_earning - base.partnerShare : base.partnerShare;
+    if (!front) {
+      // The laundry deals with the hotel, not with the hotel's customer.
+      Object.assign(base, { from: { name: hotel.name, phone: hotel.phone }, commission: 0, bill: null, total: 0, estimate: 0 });
+      base.customer.phone = null;
+    }
     if (!full) return base;
     return {
       ...base,
-      shopInCode: o.status === 'picked_up' ? o.shop_in_code : null,
-      shopOutCode: o.status === 'ready' ? o.shop_out_code : null,
+      shopInCode: work && o.status === 'picked_up' ? o.shop_in_code : null,
+      shopOutCode: work && o.status === 'ready' ? o.shop_out_code : null,
+      catalog: work && o.status === 'at_shop' ? db.all('SELECT * FROM services WHERE shop_id = ? AND active = 1 AND deleted = 0 ORDER BY category, id', o.shop_id).map(service) : [],
+      partners: front && o.status === 'placed' ? partnersOf(o.shop_id).map((p) => ({ ...p, gets: orders.shareAt(o, p.share) })) : [],
     };
   }
+  const partnersOf = (hotelId) => db.all("SELECT s.id, s.name, p.share_pct share FROM partnerships p JOIN shops s ON s.id = p.laundry_id WHERE p.hotel_id = ? AND p.status = 'active' AND s.status = 'approved' ORDER BY s.name", hotelId);
+
   function forDriver(trip) {
     const o = orders.get(trip.order_id);
-    const s = orders.shopOf(o.shop_id);
+    const s = orders.workShopOf(o);
     const a = JSON.parse(o.address);
     const u = db.get('SELECT name, phone FROM users WHERE id = ?', o.user_id);
     const offer = trip.status === 'offered';
     const over = ['completed', 'cancelled'].includes(trip.status);
     const customer = {
       kind: 'customer', name: firstName(u.name), area: a.area,
-      ...(offer || over ? {} : { phone: u.phone, address: [a.house, a.area].filter(Boolean).join(', '), landmark: a.landmark, lat: a.lat, lng: a.lng }),
+      ...(offer || over ? {} : { phone: u.phone, address: [a.house, a.area].filter(Boolean).join(', '), landmark: a.landmark, lat: a.lat, lng: a.lng, door: JSON.parse(o.door) }),
     };
     const shop = { kind: 'shop', name: s.name, area: s.address, phone: s.phone, address: s.address, lat: s.lat, lng: s.lng };
     const from = trip.leg === 'pickup' ? customer : shop;
@@ -146,11 +178,12 @@ export function createViews(ctx) {
       id: trip.id, orderId: o.id, code: o.code, leg: trip.leg, status: trip.status, fare: trip.fare, bonus: trip.bonus, tip: o.tip,
       km: Math.round(trip.distance_km * 10) / 10,
       toStartKm: d?.lat != null ? Math.round(distanceKm(d, ctx.dispatch.startPoint(trip, o)) * 10) / 10 : null,
+      at: offer || d?.lat == null ? null : { lat: d.lat, lng: d.lng },
       from, to, bags: o.bags, express: Boolean(o.express), items: orders.itemsOf(o.id).length,
       secondsLeft: offer ? Math.max(0, Math.ceil((trip.offer_expires - now()) / 1000)) : null,
       cashDue: trip.leg === 'delivery' && !o.paid ? o.total : 0, prepaid: Boolean(o.paid), when: when(trip.completed_at || trip.assigned_at),
     };
   }
 
-  return { me, service, coupon, shopCard, ownShop, driver, order, forCustomer, forShop, forDriver, when, rating };
+  return { sold, me, service, coupon, shopCard, ownShop, driver, order, forCustomer, forShop, forDriver, when, rating };
 }

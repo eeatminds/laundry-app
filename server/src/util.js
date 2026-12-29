@@ -98,6 +98,17 @@ export function startOfDay(t, tz, addDays = 0) {
   const offset = Date.UTC(seen.y, seen.m - 1, seen.d) + seen.minutes * MIN - utcGuess;
   return utcGuess - offset;
 }
+/** The seven days ending today, or ending `back` weeks ago. */
+export function weekOf(t, tz, back = 0) {
+  const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const from = startOfDay(t, tz, i - 6 - back * 7);
+    const p = localParts(from, tz);
+    return { from, to: startOfDay(t, tz, i - 5 - back * 7), short: DAYS[p.weekday], label: `${p.d} ${MONTHS[p.m - 1]}` };
+  });
+  return { back, days, title: back ? `${days[0].label} – ${days[6].label}` : 'Last 7 days' };
+}
 export function timeLabel(minutes) {
   const h = Math.floor(minutes / 60) % 24;
   const m = minutes % 60;

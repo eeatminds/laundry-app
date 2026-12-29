@@ -14,6 +14,8 @@ export const C = {
   leafSoft: '#DDF3EA',
   rose: '#BE2C47',
   roseSoft: '#FBE4E8',
+  teal: '#0B6E6E',
+  tealSoft: '#DCF1EF',
 };
 export const F = {
   display: 'BricolageGrotesque_800ExtraBold',
