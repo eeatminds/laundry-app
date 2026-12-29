@@ -2,7 +2,7 @@
 
 import { router } from 'expo-router';
 import { ComponentRef, useEffect, useRef, useState } from 'react';
-import { Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { absolute, post } from './api';
 import { Icon } from './icons';
@@ -52,33 +52,31 @@ export function ChatScreen({ orderId, channel }: { orderId: string; channel: str
   });
   return (
     <Screen title={chat.data ? `${chat.data.with} · ${chat.data.code}` : 'Chat'} back scroll={false} pad={false}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-        <Load of={chat}>{(c) => (
-          <>
-            <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-              {c.messages.length ? c.messages.map((m: any) => {
-                const mine = m.sender === c.me;
-                return (
-                  <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%', backgroundColor: mine ? C.neel : C.paper, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9 }}>
-                    <T color={mine ? '#fff' : C.ink}>{m.text}</T>
-                    <T v="small" color={mine ? '#CDD5FF' : C.mute} style={{ fontSize: 12.5 }}>{m.when}</T>
-                  </View>
-                );
-              }) : <Empty icon="chat" title="Say hello" text="Messages here are only about this order." />}
-            </ScrollView>
-            {c.open ? (
-              <View style={{ backgroundColor: C.paper, borderTopWidth: 1, borderTopColor: C.line, padding: 12, gap: 10 }}>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>{QUICK[c.me].map((q) => <Chip key={q} title={q} onPress={() => send(q)} />)}</ScrollView>
-                <Row>
-                  <TextInput accessibilityLabel="Message" value={text} onChangeText={setText} onSubmitEditing={() => send(text)} maxLength={500} placeholder="Write a message" placeholderTextColor="#8A92AE" style={{ flex: 1, minWidth: 0, minHeight: 48, borderRadius: 14, backgroundColor: C.mist, paddingHorizontal: 14, fontFamily: F.medium, fontSize: 16, color: C.ink }} />
-                  <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={Boolean(busy)} onPress={() => send(text)} style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: C.neel, alignItems: 'center', justifyContent: 'center' }}><Icon name="nav" color="#fff" size={20} /></Pressable>
-                </Row>
-              </View>
-            ) : <View style={{ padding: 16, backgroundColor: C.paper }}><T v="small" center>This chat is closed.</T></View>}
-            <View style={{ height: inset.bottom, backgroundColor: C.paper }} />
-          </>
-        )}</Load>
-      </KeyboardAvoidingView>
+      <Load of={chat}>{(c) => (
+        <>
+          <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 8 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+            {c.messages.length ? c.messages.map((m: any) => {
+              const mine = m.sender === c.me;
+              return (
+                <View key={m.id} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '82%', backgroundColor: mine ? C.neel : C.paper, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9 }}>
+                  <T color={mine ? '#fff' : C.ink}>{m.text}</T>
+                  <T v="small" color={mine ? '#CDD5FF' : C.mute} style={{ fontSize: 12.5 }}>{m.when}</T>
+                </View>
+              );
+            }) : <Empty icon="chat" title="Say hello" text="Messages here are only about this order." />}
+          </ScrollView>
+          {c.open ? (
+            <View style={{ backgroundColor: C.paper, borderTopWidth: 1, borderTopColor: C.line, padding: 12, gap: 10 }}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>{QUICK[c.me].map((q) => <Chip key={q} title={q} onPress={() => send(q)} />)}</ScrollView>
+              <Row>
+                <TextInput accessibilityLabel="Message" value={text} onChangeText={setText} onSubmitEditing={() => send(text)} maxLength={500} placeholder="Write a message" placeholderTextColor="#8A92AE" style={{ flex: 1, minWidth: 0, minHeight: 48, borderRadius: 14, backgroundColor: C.mist, paddingHorizontal: 14, fontFamily: F.medium, fontSize: 16, color: C.ink }} />
+                <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={Boolean(busy)} onPress={() => send(text)} style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: C.neel, alignItems: 'center', justifyContent: 'center' }}><Icon name="nav" color="#fff" size={20} /></Pressable>
+              </Row>
+            </View>
+          ) : <View style={{ padding: 16, backgroundColor: C.paper }}><T v="small" center>This chat is closed.</T></View>}
+          <View style={{ height: inset.bottom, backgroundColor: C.paper }} />
+        </>
+      )}</Load>
     </Screen>
   );
 }

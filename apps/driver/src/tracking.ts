@@ -8,9 +8,12 @@ import { Platform } from 'react-native';
 import { C, getToken, loadServer, post, setToken } from '@laundry/shared';
 
 const TASK = 'driver-location';
+const EVERY = 10000;
+let last = 0;
 
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ data, error }) => {
-  if (error || !data?.locations?.length) return;
+  if (error || !data?.locations?.length || Date.now() - last < EVERY - 1000) return;
+  last = Date.now();
   if (!getToken()) {
     // The system can start this without opening the app, so the login has to be read again.
     const saved = await AsyncStorage.getItem('token.driver');
@@ -27,7 +30,8 @@ export async function startTracking() {
   if (Platform.OS === 'ios') await Location.requestBackgroundPermissionsAsync().catch(() => {});
   if (await Location.hasStartedLocationUpdatesAsync(TASK).catch(() => false)) return;
   await Location.startLocationUpdatesAsync(TASK, {
-    accuracy: Location.Accuracy.High, timeInterval: 10000, distanceInterval: 25, showsBackgroundLocationIndicator: true, pausesUpdatesAutomatically: false,
+    // No minimum distance: a driver who waits in one place must keep sending, or the server stops offering trips.
+    accuracy: Location.Accuracy.High, timeInterval: EVERY, distanceInterval: 0, showsBackgroundLocationIndicator: true, pausesUpdatesAutomatically: false,
     foregroundService: { notificationTitle: 'You are online', notificationBody: 'Your location is shared so you can get trips.', notificationColor: C.marigold },
   });
 }

@@ -49,7 +49,7 @@ export function OfferSheet() {
       </View>
       <View style={{ alignItems: 'center', marginBottom: 18 }}>
         <T v="display" color="#fff" style={{ fontSize: 60, lineHeight: 66 }}>{money(o.fare + o.bonus)}</T>
-        {o.bonus ? <Badge text={`includes ${money(o.bonus)} peak bonus`} tone="amber" /> : null}
+        {o.bonus ? <View><Badge text={`includes ${money(o.bonus)} peak bonus`} tone="amber" /></View> : null}
         <T color="#C6CCE4" center style={{ marginTop: 8 }}>
           {o.toStartKm != null ? `${o.toStartKm} km to the start, then ` : ''}{o.km} km{!pickup && o.bags ? ` · ${plural(o.bags, 'bag')}` : ''}
         </T>

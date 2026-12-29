@@ -24,7 +24,7 @@ export function MapBox(props: MapProps) {
   }, [ready, message]);
   return (
     <View style={{ height: props.height || 220, borderRadius: props.flat ? 0 : 18, overflow: 'hidden' }}>
-      {createElement('iframe', { ref, src: `${server()}/map.html`, title: 'Map', style: { border: 0, width: '100%', height: '100%' } })}
+      {createElement('iframe', { ref, src: `${server()}/map.html${props.flat ? '#under' : ''}`, title: 'Map', style: { border: 0, width: '100%', height: '100%' } })}
     </View>
   );
 }

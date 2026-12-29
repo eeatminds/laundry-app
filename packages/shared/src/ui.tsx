@@ -208,7 +208,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   const inset = useSafeAreaInsets();
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(19,26,58,0.5)' }]} onPress={onClose} accessibilityLabel="Close" />
         <View style={{ width: '100%', maxWidth: MAX_WIDTH, maxHeight: '88%', backgroundColor: C.paper, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
           <Row between style={{ paddingHorizontal: 20, paddingTop: 18, paddingBottom: 8 }}>
@@ -227,7 +227,10 @@ export function goBack(fallback = '/') {
   else router.replace(fallback as any);
 }
 
-/** Page frame: optional title bar, scrolling content, optional bar fixed to the bottom. */
+/**
+ * Page frame: optional title bar, scrolling content, optional bar fixed to the bottom.
+ * It makes room for the keyboard on Android too, where the window no longer shrinks by itself.
+ */
 export function Screen({ title, back, right, children, footer, onRefresh, scroll = true, pad = true, bg = C.mist, tabs, dark, over, scroller }: {
   title?: string; back?: boolean | string; right?: ReactNode; children: ReactNode; footer?: ReactNode; onRefresh?: () => Promise<any> | void; scroll?: boolean; pad?: boolean; bg?: string; tabs?: boolean;
   /** The top of the page is a dark colour, so the clock and battery are shown in white. */
@@ -241,7 +244,7 @@ export function Screen({ title, back, right, children, footer, onRefresh, scroll
   const [busy, setBusy] = useState(false);
   const body: ViewStyle = { padding: pad ? 16 : 0, paddingBottom: (over ? 150 : 24) + (footer || tabs ? 0 : inset.bottom) };
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: bg }}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: bg }}>
       {focused ? <StatusBar style={dark ? 'light' : 'dark'} /> : null}
       {title !== undefined ? (
         <Row style={{ paddingTop: inset.top + 10, paddingBottom: 12, paddingHorizontal: 16, backgroundColor: C.paper, borderBottomWidth: 1, borderBottomColor: C.line, minHeight: inset.top + 58 }}>

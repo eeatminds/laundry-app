@@ -29,7 +29,7 @@ export function cleanAddress(typed: string) {
 }
 export async function reaches(address: string) {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 6000);
+  const timer = setTimeout(() => stop.abort(), 12000);
   try {
     const r = await fetch(`${address}/health`, { signal: stop.signal });
     return r.ok && Boolean((await r.json()).ok);

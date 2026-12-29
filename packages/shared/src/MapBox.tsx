@@ -16,7 +16,7 @@ export function MapBox(props: MapProps) {
   return (
     <View style={{ height: props.height || 220, borderRadius: props.flat ? 0 : 18, overflow: 'hidden' }}>
       <WebView<object>
-        ref={ref} source={{ uri: `${server()}/map.html` }} scrollEnabled={false} nestedScrollEnabled
+        ref={ref} source={{ uri: `${server()}/map.html${props.flat ? '#under' : ''}` }} scrollEnabled={false} nestedScrollEnabled
         onMessage={(e) => {
           const m = JSON.parse(e.nativeEvent.data);
           if (m.type === 'ready') setReady(true);
