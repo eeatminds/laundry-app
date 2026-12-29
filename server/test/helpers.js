@@ -14,7 +14,7 @@ export async function start(overrides = {}) {
   const clock = { t: START };
   const errors = [];
   const config = {
-    demo: true, dataDir: mkdtempSync(join(tmpdir(), 'laundry-')), timezone: 'Asia/Kolkata', publicUrl: '', adminPassword: 'office-pass', trustProxy: 0,
+    demo: true, demoPoint: HOME, dataDir: mkdtempSync(join(tmpdir(), 'laundry-')), timezone: 'Asia/Kolkata', publicUrl: '', adminPassword: 'office-pass', trustProxy: 0,
     msg91: { authKey: '', templateId: '' }, razorpay: { keyId: '', keySecret: '', webhookSecret: '' }, ...overrides.config,
   };
   const db = openDb(':memory:');

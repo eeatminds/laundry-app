@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { C, getToken, post, setToken } from '@laundry/shared';
+import { C, getToken, loadServer, post, setToken } from '@laundry/shared';
 
 const TASK = 'driver-location';
 
@@ -16,6 +16,7 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ 
     const saved = await AsyncStorage.getItem('token.driver');
     if (!saved) return stopTracking();
     setToken(saved);
+    await loadServer();
   }
   const { latitude: lat, longitude: lng } = data.locations[data.locations.length - 1].coords;
   const r = await post('/driver/location', { lat, lng }).catch(() => null);

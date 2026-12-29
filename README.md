@@ -43,6 +43,18 @@ It starts in **demo mode**: sample shops, login codes shown on the screen, prete
 
 To see a full order, open the customer, shop, driver and office pages side by side. Use a private window for the second login on the same address.
 
+### Test on an Android phone
+
+The two test apps (`neel-test.apk` for customers and shops, `neel-rider-test.apk` for drivers) talk to the server on your computer.
+
+1. Start the server as above. When Windows asks about Node.js and the network, choose **Allow**.
+2. Find the line that starts with `Phone` in the server window, for example `192.168.1.5:4000`.
+3. Connect the phone to the same Wi-Fi, install the apps and type that address when they ask.
+
+The computer must stay on. Sample shops are in Bengaluru: in another city, tap **Show the demo area** in the customer app. The test driver is placed there by itself.
+
+To make the test apps yourself, leave `EXPO_PUBLIC_API_URL` empty when you build. An app built without it asks for the address, and is not for the stores.
+
 ## How an order moves
 
 1. The customer picks a shop, adds items and books a pickup time.
@@ -101,6 +113,6 @@ Run `npm run build` afterwards.
 | `npm test` | Server tests |
 | `npm run typecheck` | Checks both apps |
 | `npm run build` | Builds both apps for the browser into `server/web` |
-| `npx expo start` in `apps/customer` or `apps/driver` | Runs an app on a phone. Set `EXPO_PUBLIC_API_URL=http://YOUR-COMPUTER-IP:4000` first |
+| `npx expo start` in `apps/customer` or `apps/driver` | Runs an app on a phone. It asks for the address of your server |
 
 Money is stored in paise and times in milliseconds. The database is one SQLite file.

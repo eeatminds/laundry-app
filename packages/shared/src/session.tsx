@@ -5,7 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from 'expo-router';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { API, ApiError, api, get, post, setToken, whenLoggedOut } from './api';
+import { ApiError, api, get, post, server, setToken, whenLoggedOut } from './api';
 import { useHush, useToast } from './feedback';
 import { currentPushToken, registerPush } from './push';
 
@@ -83,7 +83,7 @@ export function SessionProvider({ app, children }: { app: AppKind; children: Rea
     const bump = () => { setTick((n) => n + 1); refreshMe().catch(() => {}); };
     const open = () => {
       if (closed) return;
-      const base = API || (Platform.OS === 'web' ? window.location.origin : '');
+      const base = server() || (Platform.OS === 'web' ? window.location.origin : '');
       ws = new WebSocket(`${base.replace(/^http/, 'ws')}/ws`);
       ws.onopen = () => ws?.send(JSON.stringify({ token }));
       ws.onmessage = (e) => {

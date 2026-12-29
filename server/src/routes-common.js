@@ -17,7 +17,7 @@ export function commonRoutes(ctx) {
       demo: config.demo, categories: CATEGORIES, supportPhone: s.supportPhone, onlinePay: Boolean(money.provider()),
       member: { price: s.memberPrice, days: s.memberDays, minOrder: s.memberMinOrder }, referralReward: s.referralReward,
       driverReferral: { bonus: s.driverReferralBonus, trips: s.driverReferralTrips }, commissionPct: s.commissionPct, radiusKm: s.radiusKm, adPricePerDay: s.adPricePerDay,
-      demoPoint: config.demo ? { lat: 12.9719, lng: 77.6412 } : null,
+      demoPoint: config.demoPoint,
     });
   });
 

@@ -232,3 +232,20 @@ test('auto-accept, door instructions for the driver, busy places and past weeks'
   assert.equal((await owner.get('/api/partner/1/earnings')).title, 'Last 7 days');
   assert.deepEqual(env.errors, []);
 });
+
+test('in the demo a driver far from every shop is placed among the sample shops, and nowhere else', async (t) => {
+  const env = await start();
+  t.after(env.stop);
+  const driver = await env.login('9000000010', 'driver');
+  const at = () => { const d = env.db.get("SELECT lat, lng FROM drivers WHERE user_id = (SELECT id FROM users WHERE phone = '9000000010')"); return [d.lat, d.lng]; };
+  await driver.post('/api/driver/online', { on: true, lat: 19.07, lng: 72.87 }); // Mumbai
+  assert.deepEqual(at(), [12.9719, 77.6412]);
+  await driver.post('/api/driver/location', { lat: 12.975, lng: 77.64 }); // near the shops: the real place
+  assert.deepEqual(at(), [12.975, 77.64]);
+  env.db.run('UPDATE shops SET lat = 19.071, lng = 72.871 WHERE id = 1'); // a shop of their own city
+  await driver.post('/api/driver/location', { lat: 19.07, lng: 72.87 });
+  assert.deepEqual(at(), [19.07, 72.87]);
+  env.config.demoPoint = null; // a live server never moves anyone
+  await driver.post('/api/driver/location', { lat: 28.6, lng: 77.2 });
+  assert.deepEqual(at(), [28.6, 77.2]);
+});

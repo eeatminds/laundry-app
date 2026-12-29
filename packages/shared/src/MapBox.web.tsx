@@ -1,6 +1,6 @@
 import { createElement, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { API } from './api';
+import { server } from './api';
 import { mapMessage, MapProps } from './map-types';
 
 export function MapBox(props: MapProps) {
@@ -24,7 +24,7 @@ export function MapBox(props: MapProps) {
   }, [ready, message]);
   return (
     <View style={{ height: props.height || 220, borderRadius: props.flat ? 0 : 18, overflow: 'hidden' }}>
-      {createElement('iframe', { ref, src: `${API}/map.html`, title: 'Map', style: { border: 0, width: '100%', height: '100%' } })}
+      {createElement('iframe', { ref, src: `${server()}/map.html`, title: 'Map', style: { border: 0, width: '100%', height: '100%' } })}
     </View>
   );
 }

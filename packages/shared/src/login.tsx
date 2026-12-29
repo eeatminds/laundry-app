@@ -5,6 +5,7 @@ import { Animated, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { patch, post } from './api';
 import { Art } from './art';
+import { useChangeServer } from './connect';
 import { Rope } from './line';
 import { Bob, useLoop } from './motion';
 import { useAction, useSession } from './session';
@@ -15,6 +16,7 @@ export function LoginScreen({ name, line, dark }: { name: string; line: string; 
   const inset = useSafeAreaInsets();
   const { app, login } = useSession();
   const { busy, run } = useAction();
+  const changeServer = useChangeServer();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -47,6 +49,7 @@ export function LoginScreen({ name, line, dark }: { name: string; line: string; 
           <>
             <Field label="Mobile number" keyboardType="phone-pad" autoComplete="tel" maxLength={14} value={phone} onChangeText={setPhone} placeholder="10-digit number" onSubmitEditing={send} />
             <Btn title="Send code" onPress={send} loading={Boolean(busy)} disabled={phone.replace(/\D/g, '').length < 10} />
+            {changeServer ? <Btn title="Change server" kind="ghost" small onPress={changeServer} style={{ marginTop: 10 }} /> : null}
           </>
         ) : (
           <>

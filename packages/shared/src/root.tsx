@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ServerGate } from './connect';
 import { FeedbackProvider } from './feedback';
 import { onPushTap } from './push';
 import { AppKind, SessionProvider } from './session';
@@ -27,7 +28,7 @@ export function Root({ app, children }: { app: AppKind; children: ReactNode }) {
       <StatusBar style="dark" />
       <View style={{ flex: 1, backgroundColor: '#D8DEEF', alignItems: 'center' }}>
         <View style={{ flex: 1, width: '100%', maxWidth: MAX_WIDTH, backgroundColor: C.mist, overflow: 'hidden' }}>
-          <FeedbackProvider><SessionProvider app={app}>{children}</SessionProvider></FeedbackProvider>
+          <FeedbackProvider><ServerGate><SessionProvider app={app}>{children}</SessionProvider></ServerGate></FeedbackProvider>
         </View>
       </View>
     </SafeAreaProvider>

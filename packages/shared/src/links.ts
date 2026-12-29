@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform, Share } from 'react-native';
-import { API } from './api';
+import { server } from './api';
 
 const open = (url: string) => Linking.openURL(url).catch(() => {});
 export const openLink = open;
@@ -14,10 +14,10 @@ export const directions = (p: { lat: number; lng: number }) => open(`https://www
 export async function pay(path: string, returnTo: string) {
   if (Platform.OS === 'web') {
     const base = (Constants.expoConfig?.experiments as any)?.baseUrl || '';
-    window.location.assign(`${API}${path}?return=${encodeURIComponent(base + returnTo)}`);
+    window.location.assign(`${server()}${path}?return=${encodeURIComponent(base + returnTo)}`);
     return new Promise<void>(() => {});
   }
-  await WebBrowser.openBrowserAsync(`${API}${path}`);
+  await WebBrowser.openBrowserAsync(`${server()}${path}`);
 }
 export async function share(message: string): Promise<'shared' | 'copied' | 'failed'> {
   try {

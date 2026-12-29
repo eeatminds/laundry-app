@@ -8,7 +8,7 @@ import { DAY, HOUR, HttpError, bad, conflict, distanceKm, num, oneOf, phone, sta
 const DOCS = ['photo', 'doc_aadhaar', 'doc_pan', 'doc_licence', 'doc_rc'];
 
 export function driverRoutes(ctx) {
-  const { db, auth, dispatch, views, files, money, now, notify, tz } = ctx;
+  const { db, auth, config, dispatch, views, files, money, now, notify, tz } = ctx;
   const r = express.Router();
   r.use(auth.need('driver'));
   r.use((req, res, next) => {
@@ -75,10 +75,18 @@ export function driverRoutes(ctx) {
 
   // --- working -----------------------------------------------------------------------
   const point = (b) => ({ lat: num(b.lat, 'Location', { min: -90, max: 90 }), lng: num(b.lng, 'Location', { min: -180, max: 180 }), located_at: now() });
+  /** In the demo, a driver with no shop around is put among the sample shops. So a real phone works in any city. */
+  const place = (b) => {
+    const p = point(b);
+    if (!config.demoPoint) return p;
+    const reach = db.settings().driverRadiusKm;
+    const near = db.all("SELECT lat, lng FROM shops WHERE status = 'approved' AND lat IS NOT NULL").some((s) => distanceKm(p, s) <= reach);
+    return near ? p : { ...p, ...config.demoPoint };
+  };
   r.post('/online', working, (req, res) => {
     const d = req.driver;
     if (req.body.on) {
-      db.update('drivers', d.id, { online: 1, ...point(req.body) });
+      db.update('drivers', d.id, { online: 1, ...place(req.body) });
       dispatch.kick();
     } else {
       if (db.get(`SELECT 1 FROM trips WHERE driver_id = ? AND status IN ${ON_TRIP}`, d.id)) throw conflict('Finish your running trip before going offline.');
@@ -90,7 +98,7 @@ export function driverRoutes(ctx) {
   r.post('/location', working, (req, res) => {
     const d = req.driver;
     if (d.online) {
-      db.update('drivers', d.id, point(req.body));
+      db.update('drivers', d.id, place(req.body));
       for (const t of db.all(`SELECT o.user_id FROM trips t JOIN orders o ON o.id = t.order_id WHERE t.driver_id = ? AND t.status IN ${ON_TRIP}`, d.id)) notify.touch('customer', t.user_id, 'location');
     }
     res.json({ online: Boolean(d.online) });

@@ -16,6 +16,7 @@ export function loadConfig(env = process.env) {
   return {
     port: Number(env.PORT || 4000),
     demo,
+    demoPoint: demo ? { lat: 12.9719, lng: 77.6412 } : null, // the middle of the sample shops
     dataDir: resolve(REPO_ROOT, env.DATA_DIR || 'server/data'),
     timezone: env.TIMEZONE || 'Asia/Kolkata',
     publicUrl: (env.PUBLIC_URL || '').replace(/\/+$/, ''),

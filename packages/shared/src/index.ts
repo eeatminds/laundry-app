@@ -2,6 +2,7 @@ export * from './api';
 export * from './art';
 export * from './brand';
 export * from './common-screens';
+export * from './connect';
 export * from './feedback';
 export * from './format';
 export * from './icons';

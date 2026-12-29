@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { API } from './api';
+import { server } from './api';
 import { mapMessage, MapProps } from './map-types';
 
 export function MapBox(props: MapProps) {
@@ -16,7 +16,7 @@ export function MapBox(props: MapProps) {
   return (
     <View style={{ height: props.height || 220, borderRadius: props.flat ? 0 : 18, overflow: 'hidden' }}>
       <WebView<object>
-        ref={ref} source={{ uri: `${API}/map.html` }} scrollEnabled={false} nestedScrollEnabled
+        ref={ref} source={{ uri: `${server()}/map.html` }} scrollEnabled={false} nestedScrollEnabled
         onMessage={(e) => {
           const m = JSON.parse(e.nativeEvent.data);
           if (m.type === 'ready') setReady(true);
