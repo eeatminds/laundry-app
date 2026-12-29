@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Neel",
+    "slug": "neel-laundry",
+    "scheme": "neel",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "com.example.neel", "supportsTablet": false },
+    "android": {
+      "package": "com.example.neel",
+      "adaptiveIcon": { "backgroundColor": "#2438C9", "foregroundImage": "./assets/icon-foreground.png" }
+    },
+    "web": { "output": "single", "favicon": "./assets/favicon.png" },
+    "plugins": [
+      "expo-router",
+      ["expo-splash-screen", { "backgroundColor": "#2438C9", "image": "./assets/splash.png", "imageWidth": 160 }],
+      ["expo-location", { "locationWhenInUsePermission": "Your location is used to find laundries near you and set your pickup address." }],
+      ["expo-image-picker", { "photosPermission": "Photos are used for your shop and for help requests.", "cameraPermission": "The camera is used for photos of clothes, your shop and documents.", "microphonePermission": false }],
+      ["expo-notifications", { "defaultChannel": "orders" }]
+    ],
+    "experiments": { "typedRoutes": false }
+  }
+}

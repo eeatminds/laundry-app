@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.expo/
+expo-env.d.ts
+android/
+ios/
+server/data/
+server/web/
+.env
+*.db
+*.db-wal
+*.db-shm
+*.log

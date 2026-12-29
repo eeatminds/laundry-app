@@ -1,0 +1,20 @@
+{
+  "name": "laundry-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Laundry pickup marketplace: customer + shop app, driver app, admin panel and server.",
+  "workspaces": [
+    "server",
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "npm start -w server",
+    "build": "node scripts/build-web.mjs",
+    "test": "npm test -w server",
+    "typecheck": "npm run typecheck -w @laundry/customer && npm run typecheck -w @laundry/driver"
+  }
+}
